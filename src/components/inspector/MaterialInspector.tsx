@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Box,
+  ChevronDown,
   Copy,
+  Download,
   Grid3X3,
   History,
   SlidersHorizontal,
@@ -12,48 +14,65 @@ import {
 } from 'lucide-react';
 import {
   addMaterialVersion,
+  deleteVersion,
+  duplicateMaterial,
   getImageBlob,
   getMaterialVersions,
+  setActiveVersion,
+  updateMaterial,
   updateVersionAdjustments,
 } from '../../lib/db';
+import { exportMaterialAsset, type ExportFormat } from '../../lib/exportTexture';
 import {
   decodeBlobToRaster,
   renderRasterToCanvas,
   type CachedSourceRaster,
 } from '../../lib/imageAdjustments';
+import { iterateMaterialVersion } from '../../lib/nanoBananaClient';
 import {
   DEFAULT_ADJUSTMENTS,
   summarizeAdjustments,
   type ImageAdjustments,
   type ImageBlobRecord,
+  type MaterialMetadata,
   type MaterialSummary,
   type MaterialVersionRecord,
 } from '../../types/material';
+import type { StudioSettings } from '../../types/settings';
+import { AdjustmentPanel } from './AdjustmentPanel';
+import { CubePreview3D } from './CubePreview3D';
+import { MaterialSpecPanel } from './MaterialSpecPanel';
+import { SingleSwatchViewport } from './SingleSwatchViewport';
+import { TileCheckViewport } from './TileCheckViewport';
+import { VersionsSourcePanel } from './VersionsSourcePanel';
 
 export type ViewportMode = 'swatch' | 'tile' | 'cube3d';
 export type InspectorTab = 'adjust' | 'spec' | 'versions';
 
 interface MaterialInspectorProps {
   summary: MaterialSummary;
+  settings: StudioSettings;
+  hasServerApiKey: boolean;
   onBack: () => void;
   onDuplicate: (materialId: string) => void;
+  onOpenMaterial: (materialId: string) => void;
   onToggleFavorite: (materialId: string, favorite: boolean) => void;
+  onContinueInPicker: (materialId: string) => void;
   onDataMutated: () => Promise<void>;
 }
 
-import { AdjustmentPanel } from './AdjustmentPanel';
-import { CubePreview3D } from './CubePreview3D';
-import { SingleSwatchViewport } from './SingleSwatchViewport';
-import { TileCheckViewport } from './TileCheckViewport';
-
 export function MaterialInspector({
   summary,
+  settings,
+  hasServerApiKey,
   onBack,
   onDuplicate,
+  onOpenMaterial,
   onToggleFavorite,
+  onContinueInPicker,
   onDataMutated,
 }: MaterialInspectorProps) {
-  const { material, activeVersion } = summary;
+  const { material, activeVersion, sourceImage } = summary;
 
   const [viewportMode, setViewportMode] = useState<ViewportMode>('swatch');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('adjust');
@@ -63,17 +82,36 @@ export function MaterialInspector({
   const [activeBlob, setActiveBlob] = useState<ImageBlobRecord | null>(summary.activeBlob);
   const [isSavingAdj, setIsSavingAdj] = useState(false);
 
+  const [isIterating, setIsIterating] = useState(false);
+  const [iterationStatus, setIterationStatus] = useState('');
+  const [iterationError, setIterationError] = useState<string | null>(null);
+
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
   const [raster, setRaster] = useState<CachedSourceRaster | null>(null);
   const originalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const adjustedCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [renderTick, setRenderTick] = useState(0);
 
-  // Keep draft sliders synced whenever active material/version changes
+  const hasApiKey = Boolean(settings.apiKey.trim()) || hasServerApiKey;
+
   useEffect(() => {
     setDraftAdj({ ...activeVersion.adjustments });
   }, [activeVersion.id, activeVersion.adjustments]);
 
-  // Load version list & active blob
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onOutsideClick = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutsideClick);
+    return () => window.removeEventListener('mousedown', onOutsideClick);
+  }, [exportMenuOpen]);
+
   const refreshVersions = useCallback(async () => {
     const [vers, blob] = await Promise.all([
       getMaterialVersions(material.id),
@@ -87,7 +125,6 @@ export function MaterialInspector({
     void refreshVersions();
   }, [refreshVersions]);
 
-  // Decode base texture blob into cached preview raster once per baseBlobId
   useEffect(() => {
     if (!activeBlob) {
       setRaster(null);
@@ -104,7 +141,6 @@ export function MaterialInspector({
     };
   }, [activeBlob]);
 
-  // Re-render adjusted canvas synchronously whenever raster or draft sliders change
   useEffect(() => {
     if (!raster) return;
     adjustedCanvasRef.current = renderRasterToCanvas(
@@ -142,6 +178,81 @@ export function MaterialInspector({
       await refreshVersions();
     } finally {
       setIsSavingAdj(false);
+    }
+  };
+
+  const handleUpdateSpec = async (patch: { name?: string; metadata?: MaterialMetadata }) => {
+    await updateMaterial(material.id, patch);
+    await onDataMutated();
+  };
+
+  const handleSelectVersion = async (versionId: string) => {
+    await setActiveVersion(material.id, versionId);
+    await onDataMutated();
+    await refreshVersions();
+  };
+
+  const handleDuplicateFromVersion = async (versionId: string) => {
+    const { material: created } = await duplicateMaterial(material.id, {
+      fromVersionId: versionId,
+    });
+    await onDataMutated();
+    onOpenMaterial(created.id);
+  };
+
+  const handleDeleteVersion = async (versionId: string) => {
+    await deleteVersion(versionId);
+    await onDataMutated();
+    await refreshVersions();
+  };
+
+  const handleIterate = async (opts: {
+    mode: 'redo' | 'refine';
+    supplementalRequest: string;
+    forceSeamless?: boolean;
+  }) => {
+    setIsIterating(true);
+    setIterationError(null);
+    setIterationStatus('Preparing iteration…');
+    try {
+      await iterateMaterialVersion({
+        material,
+        baseVersion: activeVersion,
+        mode: opts.mode,
+        width: activeVersion.generationParams.width,
+        height: activeVersion.generationParams.height,
+        seamless: opts.forceSeamless ?? activeVersion.generationParams.seamless,
+        supplementalRequest: opts.supplementalRequest,
+        settings,
+        hasServerApiKey,
+        onStatus: setIterationStatus,
+      });
+      await onDataMutated();
+      await refreshVersions();
+    } catch (err) {
+      setIterationError(err instanceof Error ? err.message : 'Iteration failed.');
+      setInspectorTab('versions');
+    } finally {
+      setIsIterating(false);
+      setIterationStatus('');
+    }
+  };
+
+  const handleExport = async (format: ExportFormat) => {
+    if (!activeBlob) return;
+    setExportMenuOpen(false);
+    try {
+      const filename = await exportMaterialAsset({
+        material,
+        version: activeVersion,
+        baseBlob: activeBlob.blob,
+        adjustments: draftAdj,
+        format,
+      });
+      setExportNotice(`Exported ${filename}`);
+      window.setTimeout(() => setExportNotice(null), 2600);
+    } catch (err) {
+      setExportNotice(err instanceof Error ? err.message : 'Export failed.');
     }
   };
 
@@ -211,8 +322,14 @@ export function MaterialInspector({
           ))}
         </div>
 
-        {/* Right Quick Actions */}
+        {/* Right Quick Actions & Export Menu */}
         <div className="flex items-center gap-2">
+          {exportNotice && (
+            <span className="hidden rounded-full bg-emerald-50 px-2.5 py-1 text-[11.5px] font-medium text-emerald-700 xl:inline">
+              {exportNotice}
+            </span>
+          )}
+
           <button
             type="button"
             onClick={() => onToggleFavorite(material.id, !material.favorite)}
@@ -240,13 +357,70 @@ export function MaterialInspector({
             <Copy className="h-3.5 w-3.5" strokeWidth={1.6} />
             Duplicate
           </button>
+
+          {/* Export Menu */}
+          <div ref={exportMenuRef} className="relative">
+            <button
+              type="button"
+              disabled={!activeBlob}
+              onClick={() => setExportMenuOpen((o) => !o)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#141414] px-3.5 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:opacity-45"
+            >
+              <Download className="h-3.5 w-3.5" strokeWidth={1.6} />
+              Export
+              <ChevronDown className="h-3.5 w-3.5 opacity-80" strokeWidth={1.6} />
+            </button>
+
+            {exportMenuOpen && (
+              <div className="absolute right-0 z-30 mt-1.5 w-64 overflow-hidden rounded-xl border border-[#e6e6e3] bg-white p-1.5 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => void handleExport('png')}
+                  className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#fafaf9]"
+                >
+                  <span className="text-[12.5px] font-medium text-[#141414]">
+                    Diffuse Map (.png)
+                  </span>
+                  <span className="text-[11px] text-[#8a8a84]">
+                    Lossless {activeVersion.generationParams.width}×
+                    {activeVersion.generationParams.height} · V-Ray / Enscape / SketchUp
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExport('jpg')}
+                  className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#fafaf9]"
+                >
+                  <span className="text-[12.5px] font-medium text-[#141414]">
+                    Diffuse Map (.jpg)
+                  </span>
+                  <span className="text-[11px] text-[#8a8a84]">
+                    Compact 95% quality for lightweight SketchUp models
+                  </span>
+                </button>
+                <div className="my-1 border-t border-[#f0f0ed]" />
+                <button
+                  type="button"
+                  onClick={() => void handleExport('skm')}
+                  className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#fafaf9]"
+                >
+                  <span className="text-[12.5px] font-medium text-[#141414]">
+                    SketchUp Material (.skm)
+                  </span>
+                  <span className="text-[11px] text-[#8a8a84]">
+                    Bundles texture + real-world scale XML + swatch icon
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Main Split Workspace */}
-      <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_390px]">
         {/* Interactive Preview Stage */}
-        <div className="flex min-h-[460px] flex-col overflow-hidden rounded-xl border border-[#e6e6e3] bg-white">
+        <div className="relative flex min-h-[460px] flex-col overflow-hidden rounded-xl border border-[#e6e6e3] bg-white">
           {!raster ? (
             <div className="flex flex-1 items-center justify-center bg-[#fafaf9] text-[13px] text-[#8a8a84]">
               Preparing high-resolution diffuse swatch…
@@ -266,6 +440,18 @@ export function MaterialInspector({
               adjustedCanvas={adjustedCanvasRef.current}
               seamless={activeVersion.generationParams.seamless}
               renderTick={renderTick}
+              isIterating={isIterating}
+              onFixSeams={
+                hasApiKey
+                  ? () =>
+                      void handleIterate({
+                        mode: 'refine',
+                        forceSeamless: true,
+                        supplementalRequest:
+                          'Eliminate all visible edge seams and brightness falloff along the borders so top-to-bottom and left-to-right edges wrap seamlessly with uniform density when tiled.',
+                      })
+                  : undefined
+              }
             />
           ) : (
             <CubePreview3D
@@ -273,6 +459,15 @@ export function MaterialInspector({
               renderTick={renderTick}
               initialRoughness={material.metadata.renderHints.roughness}
             />
+          )}
+
+          {isIterating && (
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-white/80 backdrop-blur-[2px]">
+              <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#d4d4d0] border-t-[#141414]" />
+              <p className="mt-3 text-[13px] font-medium text-[#141414]">
+                {iterationStatus || 'Generating next version…'}
+              </p>
+            </div>
           )}
         </div>
 
@@ -283,7 +478,11 @@ export function MaterialInspector({
               [
                 { id: 'adjust', label: 'Adjust', icon: SlidersHorizontal },
                 { id: 'spec', label: 'Spec & Tags', icon: Tag },
-                { id: 'versions', label: `Versions (${versions.length || summary.versionCount})`, icon: History },
+                {
+                  id: 'versions',
+                  label: `Versions (${versions.length || summary.versionCount})`,
+                  icon: History,
+                },
               ] as const
             ).map(({ id, label, icon: Icon }) => (
               <button
@@ -313,13 +512,27 @@ export function MaterialInspector({
                 isSaving={isSavingAdj}
               />
             ) : inspectorTab === 'spec' ? (
-              <div className="text-[12.5px] text-[#5c5c58]">
-                Material Spec &amp; SketchUp scale editor arrives in Commit 7.
-              </div>
+              <MaterialSpecPanel
+                material={material}
+                preferredUnit={settings.preferredUnit}
+                onUpdate={handleUpdateSpec}
+              />
             ) : (
-              <div className="text-[12.5px] text-[#5c5c58]">
-                Version timeline &amp; source continuation arrives in Commit 7.
-              </div>
+              <VersionsSourcePanel
+                material={material}
+                activeVersion={activeVersion}
+                versions={versions}
+                sourceImage={sourceImage}
+                hasApiKey={hasApiKey}
+                isIterating={isIterating}
+                iterationStatus={iterationStatus}
+                iterationError={iterationError}
+                onSelectVersion={handleSelectVersion}
+                onDuplicateFromVersion={handleDuplicateFromVersion}
+                onDeleteVersion={handleDeleteVersion}
+                onIterate={(opts) => void handleIterate(opts)}
+                onContinueInSurfacePicker={() => onContinueInPicker(material.id)}
+              />
             )}
           </div>
         </aside>

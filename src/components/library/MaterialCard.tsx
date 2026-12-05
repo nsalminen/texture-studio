@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Copy, Grid3X3, Image as ImageIcon, Star, Trash2 } from 'lucide-react';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
+import { adjustmentsToPreviewCssFilter } from '../../lib/imageAdjustments';
 import { formatPhysicalScale } from '../../lib/units';
-import { areAdjustmentsDefault, type ImageAdjustments, type MaterialSummary } from '../../types/material';
+import { areAdjustmentsDefault, type MaterialSummary } from '../../types/material';
 import type { MeasurementUnit } from '../../types/settings';
 
 interface MaterialCardProps {
@@ -12,17 +13,6 @@ interface MaterialCardProps {
   onDuplicate: (materialId: string) => void;
   onToggleFavorite: (materialId: string, favorite: boolean) => void;
   onDelete: (materialId: string) => void;
-}
-
-/** Lightweight CSS filter approximation for fast library card thumbnails. */
-function previewCssFilter(adj: ImageAdjustments): string | undefined {
-  if (areAdjustmentsDefault(adj)) return undefined;
-  const brightness = Math.max(0.2, 1 + adj.brightness / 100 + adj.exposure / 120);
-  const contrast = Math.max(0.2, 1 + adj.contrast / 100);
-  const saturate = Math.max(0, 1 + adj.saturation / 100);
-  const sepia = adj.warmth > 0 ? (adj.warmth / 100) * 0.45 : 0;
-  const hue = adj.hue + (adj.warmth < 0 ? adj.warmth * 0.35 : 0);
-  return `brightness(${brightness.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(${saturate.toFixed(3)}) sepia(${sepia.toFixed(3)}) hue-rotate(${hue.toFixed(1)}deg)`;
 }
 
 export function MaterialCard({
@@ -40,7 +30,7 @@ export function MaterialCard({
     ? getOrCreateBlobUrl(`blob-thumb-${activeBlob.id}`, activeBlob.thumbnailBlob)
     : null;
 
-  const filterCss = previewCssFilter(activeVersion.adjustments);
+  const filterCss = adjustmentsToPreviewCssFilter(activeVersion.adjustments);
   const primaryHex = material.metadata.dominantHexes[0] ?? '#D6D3CD';
 
   return (

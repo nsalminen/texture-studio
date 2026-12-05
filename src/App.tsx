@@ -222,6 +222,21 @@ export function App() {
     await refreshData();
   };
 
+  const handleContinueMaterialInPicker = async (materialId: string) => {
+    const summary = materialSummaries.find((s) => s.material.id === materialId);
+    if (!summary?.material.sourceImageId) return;
+    const src = await getSourceImage(summary.material.sourceImageId);
+    if (!src) return;
+    setActiveSource(src);
+    setDeduplicatedNotice(true);
+    setSamplePoint(summary.material.samplePoint ? { ...summary.material.samplePoint } : null);
+    setActiveCreatedMaterial(summary.material);
+    setActiveCreatedVersion(summary.activeVersion);
+    setGenerationError(null);
+    setSelectedMaterialId(null);
+    setActiveTab('create');
+  };
+
   const handleOpenInspector = (materialId: string) => {
     setSelectedMaterialId(materialId);
     setActiveTab('library');
@@ -300,13 +315,17 @@ export function App() {
         ) : selectedSummary ? (
           <MaterialInspector
             summary={selectedSummary}
+            settings={settings}
+            hasServerApiKey={hasServerApiKey}
             onBack={() => setSelectedMaterialId(null)}
             onDuplicate={async (id) => {
               const { material } = await duplicateMaterial(id);
               await refreshData();
               setSelectedMaterialId(material.id);
             }}
+            onOpenMaterial={(id) => setSelectedMaterialId(id)}
             onToggleFavorite={handleToggleFavorite}
+            onContinueInPicker={(id) => void handleContinueMaterialInPicker(id)}
             onDataMutated={refreshData}
           />
         ) : (

@@ -8,4 +8,15 @@ export default defineConfig({
   server: {
     port: 5173,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ['three'],
+          genai: ['@google/genai'],
+          react: ['react', 'react-dom'],
+        },
+      },
+    },
+  },
 });
