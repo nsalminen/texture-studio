@@ -4,10 +4,16 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { GenerationPanel } from './components/create/GenerationPanel';
 import { SourceDropzone } from './components/create/SourceDropzone';
 import { SurfacePickerCanvas } from './components/create/SurfacePickerCanvas';
+import { LibraryView } from './components/library/LibraryView';
 import {
+  deleteMaterial,
   deleteUnusedSourceImage,
+  duplicateMaterial,
+  getSourceImage,
+  getStorageStats,
   listMaterialSummaries,
   listSourceImages,
+  updateMaterial,
 } from './lib/db';
 import { generateNewMaterial, iterateMaterialVersion } from './lib/nanoBananaClient';
 import { fetchServerConfig, loadSettings, saveSettings } from './lib/settings';
@@ -17,6 +23,7 @@ import type {
   MaterialVersionRecord,
   SamplePoint,
   SourceImageRecord,
+  StorageStats,
 } from './types/material';
 import type { StudioSettings } from './types/settings';
 
@@ -28,6 +35,7 @@ export function App() {
 
   const [sourceImages, setSourceImages] = useState<SourceImageRecord[]>([]);
   const [materialSummaries, setMaterialSummaries] = useState<MaterialSummary[]>([]);
+  const [storageStats, setStorageStats] = useState<StorageStats | null>(null);
 
   const [activeSource, setActiveSource] = useState<SourceImageRecord | null>(null);
   const [deduplicatedNotice, setDeduplicatedNotice] = useState(false);
@@ -37,17 +45,21 @@ export function App() {
   const [activeCreatedVersion, setActiveCreatedVersion] = useState<MaterialVersionRecord | null>(
     null
   );
+  const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(null);
+
   const [isGenerating, setIsGenerating] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [generationError, setGenerationError] = useState<string | null>(null);
 
   const refreshData = useCallback(async () => {
-    const [sources, summaries] = await Promise.all([
+    const [sources, summaries, stats] = await Promise.all([
       listSourceImages(),
       listMaterialSummaries(),
+      getStorageStats(),
     ]);
     setSourceImages(sources);
     setMaterialSummaries(summaries);
+    setStorageStats(stats);
   }, []);
 
   useEffect(() => {
@@ -90,9 +102,21 @@ export function App() {
     void refreshData();
   };
 
+  const handleOpenSourceInCreate = async (sourceImageId: string) => {
+    const src = await getSourceImage(sourceImageId);
+    if (!src) return;
+    setActiveSource(src);
+    setDeduplicatedNotice(true);
+    setSamplePoint(null);
+    setActiveCreatedMaterial(null);
+    setActiveCreatedVersion(null);
+    setGenerationError(null);
+    setSelectedMaterialId(null);
+    setActiveTab('create');
+  };
+
   const handleSampleChange = (pt: SamplePoint | null) => {
     setSamplePoint(pt);
-    // Picking a new spot starts a fresh material extraction unless still viewing same spot
     setActiveCreatedMaterial(null);
     setActiveCreatedVersion(null);
     setGenerationError(null);
@@ -175,13 +199,43 @@ export function App() {
     }
   };
 
+  const handleDuplicateMaterial = async (materialId: string) => {
+    await duplicateMaterial(materialId);
+    await refreshData();
+  };
+
+  const handleToggleFavorite = async (materialId: string, favorite: boolean) => {
+    await updateMaterial(materialId, { favorite });
+    await refreshData();
+  };
+
+  const handleDeleteMaterial = async (materialId: string) => {
+    await deleteMaterial(materialId);
+    if (selectedMaterialId === materialId) {
+      setSelectedMaterialId(null);
+    }
+    if (activeCreatedMaterial?.id === materialId) {
+      setActiveCreatedMaterial(null);
+      setActiveCreatedVersion(null);
+    }
+    await refreshData();
+  };
+
+  const handleOpenInspector = (materialId: string) => {
+    setSelectedMaterialId(materialId);
+    setActiveTab('library');
+  };
+
   const hasApiKey = Boolean(settings.apiKey.trim()) || hasServerApiKey;
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-[#141414]">
       <Header
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          if (tab === 'library') setSelectedMaterialId(null);
+        }}
         materialCount={materialSummaries.length}
         hasApiKey={hasApiKey}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -196,7 +250,7 @@ export function App() {
                 samplePoint={samplePoint}
                 onSampleChange={handleSampleChange}
                 existingMaterials={existingMaterialsForSource}
-                onInspectExistingMaterial={() => setActiveTab('library')}
+                onInspectExistingMaterial={handleOpenInspector}
                 onChangeSource={() => {
                   setActiveSource(null);
                   setSamplePoint(null);
@@ -225,7 +279,7 @@ export function App() {
                   setActiveCreatedVersion(null);
                   setGenerationError(null);
                 }}
-                onOpenInspector={() => setActiveTab('library')}
+                onOpenInspector={handleOpenInspector}
                 onOpenSettings={() => setSettingsOpen(true)}
               />
             </div>
@@ -238,16 +292,17 @@ export function App() {
             />
           )
         ) : (
-          <section className="flex flex-1 flex-col items-center justify-center rounded-xl border border-[#e6e6e3] bg-[#fafaf9] p-12 text-center">
-            <p className="text-[11px] font-medium tracking-[0.08em] text-[#8a8a84] uppercase">
-              Material Library
-            </p>
-            <h2 className="mt-2 text-[18px] font-medium tracking-[-0.015em] text-[#141414]">
-              {materialSummaries.length > 0
-                ? `${materialSummaries.length} cached materials ready — Library UI arrives in Commit 5`
-                : 'Your cached materials will appear here'}
-            </h2>
-          </section>
+          <LibraryView
+            items={materialSummaries}
+            stats={storageStats}
+            preferredUnit={settings.preferredUnit}
+            onSelectMaterial={handleOpenInspector}
+            onDuplicateMaterial={handleDuplicateMaterial}
+            onToggleFavorite={handleToggleFavorite}
+            onDeleteMaterial={handleDeleteMaterial}
+            onGoToCreate={() => setActiveTab('create')}
+            onOpenSourceInCreate={handleOpenSourceInCreate}
+          />
         )}
       </main>
 
