@@ -71,6 +71,7 @@ export function SourceDropzone({
         onClick={() => fileInputRef.current?.click()}
         role="button"
         tabIndex={0}
+        aria-label="Upload reference photo"
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();

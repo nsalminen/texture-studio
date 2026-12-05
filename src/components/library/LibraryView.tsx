@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { HardDrive, PlusSquare } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { HardDrive, PlusSquare, Upload } from 'lucide-react';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { formatBytes } from '../../lib/hash';
 import type { MaterialSummary, StorageStats } from '../../types/material';
@@ -19,6 +19,7 @@ interface LibraryViewProps {
   onDuplicateMaterial: (materialId: string) => void;
   onToggleFavorite: (materialId: string, favorite: boolean) => void;
   onDeleteMaterial: (materialId: string) => void;
+  onImportSwatch: (file: File) => void;
   onGoToCreate: () => void;
   onOpenSourceInCreate?: (sourceImageId: string) => void;
 }
@@ -54,11 +55,13 @@ export function LibraryView({
   onDuplicateMaterial,
   onToggleFavorite,
   onDeleteMaterial,
+  onImportSwatch,
   onGoToCreate,
   onOpenSourceInCreate,
 }: LibraryViewProps) {
   const [filters, setFilters] = useState<LibraryFilters>(DEFAULT_LIBRARY_FILTERS);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const filtered = useMemo(() => {
     const subset = items.filter((item) => {
@@ -138,14 +141,35 @@ export function LibraryView({
           Every diffuse map you generate is automatically semantically tagged and cached right in
           your browser with its original reference photo attached.
         </p>
-        <button
-          type="button"
-          onClick={onGoToCreate}
-          className="mt-6 inline-flex items-center gap-2 rounded-lg bg-[#141414] px-4 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#2a2a28]"
-        >
-          <PlusSquare className="h-4 w-4" strokeWidth={1.6} />
-          Sample Your First Surface
-        </button>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={onGoToCreate}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#141414] px-4 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#2a2a28]"
+          >
+            <PlusSquare className="h-4 w-4" strokeWidth={1.6} />
+            Sample Your First Surface
+          </button>
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="inline-flex items-center gap-2 rounded-lg border border-[#e6e6e3] bg-white px-4 py-2.5 text-[13px] font-medium text-[#141414] transition-colors hover:border-[#141414]"
+          >
+            <Upload className="h-4 w-4 text-[#5c5c58]" strokeWidth={1.6} />
+            Import Swatch
+          </button>
+        </div>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/avif"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onImportSwatch(f);
+            e.target.value = '';
+          }}
+        />
       </section>
     );
   }
@@ -165,25 +189,47 @@ export function LibraryView({
           </h1>
         </div>
 
-        {stats && (
-          <div className="inline-flex items-center gap-2 rounded-lg border border-[#e6e6e3] bg-[#fafaf9] px-3 py-1.5 text-[11.5px] text-[#5c5c58] tabular-nums">
-            <HardDrive className="h-3.5 w-3.5 text-[#8a8a84]" strokeWidth={1.6} />
-            <span>
-              {stats.uniqueSourceImageCount} source{' '}
-              {stats.uniqueSourceImageCount === 1 ? 'photo' : 'photos'} · {stats.versionCount}{' '}
-              {stats.versionCount === 1 ? 'version' : 'versions'} ·{' '}
-              <strong className="font-medium text-[#141414]">
-                {formatBytes(stats.totalBytesStored)}
-              </strong>{' '}
-              cached
-            </span>
-            {stats.deduplicatedBytesSaved > 0 && (
-              <span className="rounded-full bg-white px-2 py-0.25 text-[10.5px] font-medium text-emerald-700 ring-1 ring-[#e6e6e3]">
-                {formatBytes(stats.deduplicatedBytesSaved)} deduplicated
+        <div className="flex flex-wrap items-center gap-2">
+          {stats && (
+            <div className="inline-flex items-center gap-2 rounded-lg border border-[#e6e6e3] bg-[#fafaf9] px-3 py-1.5 text-[11.5px] text-[#5c5c58] tabular-nums">
+              <HardDrive className="h-3.5 w-3.5 text-[#8a8a84]" strokeWidth={1.6} />
+              <span>
+                {stats.uniqueSourceImageCount} source{' '}
+                {stats.uniqueSourceImageCount === 1 ? 'photo' : 'photos'} · {stats.versionCount}{' '}
+                {stats.versionCount === 1 ? 'version' : 'versions'} ·{' '}
+                <strong className="font-medium text-[#141414]">
+                  {formatBytes(stats.totalBytesStored)}
+                </strong>{' '}
+                cached
               </span>
-            )}
-          </div>
-        )}
+              {stats.deduplicatedBytesSaved > 0 && (
+                <span className="rounded-full bg-white px-2 py-0.25 text-[10.5px] font-medium text-emerald-700 ring-1 ring-[#e6e6e3]">
+                  {formatBytes(stats.deduplicatedBytesSaved)} deduplicated
+                </span>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#e6e6e3] bg-white px-3 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9]"
+          >
+            <Upload className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
+            Import Swatch
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/avif"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onImportSwatch(f);
+              e.target.value = '';
+            }}
+          />
+        </div>
       </div>
 
       {/* Filter Bar */}

@@ -1,6 +1,12 @@
-import { putSourceImage } from './db';
+import { createMaterialWithVersion, putSourceImage } from './db';
 import { readImageDimensions } from './hash';
-import type { SourceImageRecord } from '../types/material';
+import { extractDominantHexesFromBlob } from './textureResampler';
+import {
+  DEFAULT_MATERIAL_METADATA,
+  type MaterialRecord,
+  type MaterialVersionRecord,
+  type SourceImageRecord,
+} from '../types/material';
 
 const MAX_UPLOAD_BYTES = 40 * 1024 * 1024; // 40 MB
 const SUPPORTED_MIME_PREFIXES = [
@@ -56,4 +62,42 @@ export function extractImageFileFromClipboard(e: ClipboardEvent): File | null {
     }
   }
   return null;
+}
+
+/**
+ * Imports an existing diffuse texture image directly into the Material Library
+ * so interior designers can inspect tiling, preview on the 3D cube, tone-adjust,
+ * export to SketchUp .skm, or refine with Nano Banana.
+ */
+export async function importExistingSwatch(
+  file: File
+): Promise<{ material: MaterialRecord; version: MaterialVersionRecord }> {
+  const { record: source } = await ingestLocalImage(file);
+  const dominantHexes = await extractDominantHexesFromBlob(file, 5);
+  const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+  const title = baseName
+    ? baseName.replace(/\b\w/g, (ch) => ch.toUpperCase())
+    : 'Imported Texture Swatch';
+
+  const { material, version } = await createMaterialWithVersion({
+    name: title,
+    sourceImageId: source.id,
+    samplePoint: { x: 0.5, y: 0.5, sampledHex: dominantHexes[0] },
+    metadata: {
+      ...DEFAULT_MATERIAL_METADATA,
+      dominantHexes:
+        dominantHexes.length > 0 ? dominantHexes : DEFAULT_MATERIAL_METADATA.dominantHexes,
+      tags: ['imported', 'diffuse'],
+    },
+    textureBlob: file,
+    generationParams: {
+      width: source.width,
+      height: source.height,
+      seamless: true,
+      model: 'imported-swatch',
+    },
+    note: `Imported from ${file.name}`,
+  });
+
+  return { material, version };
 }

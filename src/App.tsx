@@ -18,6 +18,7 @@ import {
 } from './lib/db';
 import { generateNewMaterial, iterateMaterialVersion } from './lib/nanoBananaClient';
 import { fetchServerConfig, loadSettings, saveSettings } from './lib/settings';
+import { importExistingSwatch } from './lib/sourceIngest';
 import type {
   MaterialRecord,
   MaterialSummary,
@@ -222,6 +223,15 @@ export function App() {
     await refreshData();
   };
 
+  const handleImportSwatch = async (file: File) => {
+    try {
+      await importExistingSwatch(file);
+      await refreshData();
+    } catch {
+      // Silently ignore invalid image files
+    }
+  };
+
   const handleContinueMaterialInPicker = async (materialId: string) => {
     const summary = materialSummaries.find((s) => s.material.id === materialId);
     if (!summary?.material.sourceImageId) return;
@@ -337,6 +347,7 @@ export function App() {
             onDuplicateMaterial={handleDuplicateMaterial}
             onToggleFavorite={handleToggleFavorite}
             onDeleteMaterial={handleDeleteMaterial}
+            onImportSwatch={(file) => void handleImportSwatch(file)}
             onGoToCreate={() => setActiveTab('create')}
             onOpenSourceInCreate={handleOpenSourceInCreate}
           />
