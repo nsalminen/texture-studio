@@ -4,6 +4,7 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { GenerationPanel } from './components/create/GenerationPanel';
 import { SourceDropzone } from './components/create/SourceDropzone';
 import { SurfacePickerCanvas } from './components/create/SurfacePickerCanvas';
+import { MaterialInspector } from './components/inspector/MaterialInspector';
 import { LibraryView } from './components/library/LibraryView';
 import {
   deleteMaterial,
@@ -226,6 +227,11 @@ export function App() {
     setActiveTab('library');
   };
 
+  const selectedSummary = useMemo(
+    () => materialSummaries.find((s) => s.material.id === selectedMaterialId) ?? null,
+    [materialSummaries, selectedMaterialId]
+  );
+
   const hasApiKey = Boolean(settings.apiKey.trim()) || hasServerApiKey;
 
   return (
@@ -291,6 +297,18 @@ export function App() {
               onDeleteUnusedSource={handleDeleteUnusedSource}
             />
           )
+        ) : selectedSummary ? (
+          <MaterialInspector
+            summary={selectedSummary}
+            onBack={() => setSelectedMaterialId(null)}
+            onDuplicate={async (id) => {
+              const { material } = await duplicateMaterial(id);
+              await refreshData();
+              setSelectedMaterialId(material.id);
+            }}
+            onToggleFavorite={handleToggleFavorite}
+            onDataMutated={refreshData}
+          />
         ) : (
           <LibraryView
             items={materialSummaries}

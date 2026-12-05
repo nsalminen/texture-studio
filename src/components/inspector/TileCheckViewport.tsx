@@ -1,0 +1,172 @@
+import { useEffect, useRef, useState } from 'react';
+import { Crosshair, Grid2X2, Wand2 } from 'lucide-react';
+
+interface TileCheckViewportProps {
+  adjustedCanvas: HTMLCanvasElement | null;
+  seamless: boolean;
+  renderTick: number;
+  onFixSeams?: () => void;
+  isIterating?: boolean;
+}
+
+const REPEAT_OPTIONS = [2, 3, 4, 6] as const;
+
+export function TileCheckViewport({
+  adjustedCanvas,
+  seamless,
+  renderTick,
+  onFixSeams,
+  isIterating,
+}: TileCheckViewportProps) {
+  const stageCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [repeats, setRepeats] = useState<(typeof REPEAT_OPTIONS)[number]>(3);
+  const [offsetHalf, setOffsetHalf] = useState(false);
+  const [showGuides, setShowGuides] = useState(false);
+
+  useEffect(() => {
+    const outCanvas = stageCanvasRef.current;
+    if (!outCanvas || !adjustedCanvas) return;
+
+    const stageSize = 900;
+    const aspect = adjustedCanvas.width / Math.max(1, adjustedCanvas.height);
+    const outW = aspect >= 1 ? stageSize : Math.round(stageSize * aspect);
+    const outH = aspect >= 1 ? Math.round(stageSize / aspect) : stageSize;
+
+    outCanvas.width = outW;
+    outCanvas.height = outH;
+    const ctx = outCanvas.getContext('2d');
+    if (!ctx) return;
+
+    const tileW = outW / repeats;
+    const tileH = outH / repeats;
+    const shiftX = offsetHalf ? tileW / 2 : 0;
+    const shiftY = offsetHalf ? tileH / 2 : 0;
+
+    ctx.clearRect(0, 0, outW, outH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    // Draw extra tile row/col on both sides so 50% seam offset fills edge-to-edge cleanly
+    for (let row = -1; row <= repeats; row++) {
+      for (let col = -1; col <= repeats; col++) {
+        const dx = Math.floor(col * tileW + shiftX);
+        const dy = Math.floor(row * tileH + shiftY);
+        const nextDx = Math.floor((col + 1) * tileW + shiftX);
+        const nextDy = Math.floor((row + 1) * tileH + shiftY);
+        ctx.drawImage(adjustedCanvas, dx, dy, nextDx - dx, nextDy - dy);
+      }
+    }
+
+    // Optional architectural hairline seam guides right along the tile edges
+    if (showGuides) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(225, 29, 72, 0.72)';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([5, 4]);
+
+      for (let col = 0; col <= repeats; col++) {
+        const x = Math.round(col * tileW + shiftX) + 0.5;
+        if (x > 0 && x < outW) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, outH);
+          ctx.stroke();
+        }
+      }
+      for (let row = 0; row <= repeats; row++) {
+        const y = Math.round(row * tileH + shiftY) + 0.5;
+        if (y > 0 && y < outH) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(outW, y);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }, [adjustedCanvas, repeats, offsetHalf, showGuides, renderTick]);
+
+  return (
+    <div className="studio-stage-grid relative flex h-full min-h-[420px] flex-col items-center justify-center overflow-hidden p-5">
+      {/* Tiled Surface Canvas */}
+      <div className="relative max-h-[62vh] max-w-full overflow-hidden rounded-lg border border-[#e6e6e3] bg-white shadow-[0_6px_28px_rgba(0,0,0,0.06)]">
+        <canvas
+          ref={stageCanvasRef}
+          className="block max-h-[62vh] max-w-full object-contain"
+        />
+        {offsetHalf && (
+          <span className="pointer-events-none absolute top-2.5 left-2.5 rounded bg-[#141414]/80 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs">
+            50% Seam Offset Active — Tile edges meet at center
+          </span>
+        )}
+      </div>
+
+      {/* Tile Verification Studio Toolbar */}
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#e6e6e3] bg-white/95 px-3 py-2 shadow-xs backdrop-blur-xs">
+        <div className="flex items-center gap-1">
+          <span className="mr-1 text-[11px] font-medium text-[#8a8a84]">Repeat</span>
+          {REPEAT_OPTIONS.map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => setRepeats(n)}
+              className={`rounded-md px-2 py-1 text-[11.5px] font-medium tabular-nums transition-colors ${
+                repeats === n
+                  ? 'bg-[#141414] text-white'
+                  : 'bg-[#f4f4f2] text-[#5c5c58] hover:text-[#141414]'
+              }`}
+            >
+              {n}×{n}
+            </button>
+          ))}
+        </div>
+
+        <span className="h-4 w-[1px] bg-[#e6e6e3]" />
+
+        <button
+          type="button"
+          onClick={() => setOffsetHalf((v) => !v)}
+          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+            offsetHalf
+              ? 'border-[#141414] bg-[#141414] text-white'
+              : 'border-[#e6e6e3] bg-white text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]'
+          }`}
+          title="Shifts tiles by 50% horizontally and vertically so seams appear center-frame"
+        >
+          <Crosshair className="h-3.5 w-3.5" strokeWidth={1.6} />
+          50% Seam Offset
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowGuides((v) => !v)}
+          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+            showGuides
+              ? 'border-[#E11D48] bg-[#E11D48]/10 text-[#E11D48]'
+              : 'border-[#e6e6e3] bg-white text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]'
+          }`}
+          title="Highlight exact tile edge seam lines"
+        >
+          <Grid2X2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+          Seam Lines
+        </button>
+
+        {onFixSeams && (
+          <>
+            <span className="h-4 w-[1px] bg-[#e6e6e3]" />
+            <button
+              type="button"
+              disabled={isIterating}
+              onClick={onFixSeams}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#e6e6e3] bg-[#fafaf9] px-2.5 py-1 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:opacity-45"
+              title="Ask Nano Banana to eliminate visible edge seams and macro-tiling repetition"
+            >
+              <Wand2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+              {seamless ? 'Fix Visible Seams' : 'Make Seamless'}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

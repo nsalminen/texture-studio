@@ -1,0 +1,500 @@
+import { useEffect, useRef, useState } from 'react';
+import { Box, Circle, Pause, Play, RotateCcw, Square } from 'lucide-react';
+import * as THREE from 'three';
+
+type PreviewGeometry = 'cube' | 'sphere' | 'plane';
+type LightingPreset = 'daylight' | 'warm' | 'overcast';
+
+interface CubePreview3DProps {
+  adjustedCanvas: HTMLCanvasElement | null;
+  renderTick: number;
+  initialRoughness: number;
+}
+
+const LIGHTING_PRESETS: Record<
+  LightingPreset,
+  {
+    label: string;
+    bg: number;
+    ambientColor: number;
+    ambientIntensity: number;
+    keyColor: number;
+    keyIntensity: number;
+    fillColor: number;
+    fillIntensity: number;
+    rimColor: number;
+    rimIntensity: number;
+  }
+> = {
+  daylight: {
+    label: 'Daylight 5500K',
+    bg: 0xf7f7f5,
+    ambientColor: 0xffffff,
+    ambientIntensity: 0.72,
+    keyColor: 0xfffcf8,
+    keyIntensity: 1.45,
+    fillColor: 0xeef4ff,
+    fillIntensity: 0.65,
+    rimColor: 0xffffff,
+    rimIntensity: 0.4,
+  },
+  warm: {
+    label: 'Warm 3000K',
+    bg: 0xf6f3ee,
+    ambientColor: 0xfff1dc,
+    ambientIntensity: 0.68,
+    keyColor: 0xffd9a8,
+    keyIntensity: 1.55,
+    fillColor: 0xfff0dd,
+    fillIntensity: 0.55,
+    rimColor: 0xffe4c4,
+    rimIntensity: 0.35,
+  },
+  overcast: {
+    label: 'Neutral Soft',
+    bg: 0xf5f5f5,
+    ambientColor: 0xffffff,
+    ambientIntensity: 1.1,
+    keyColor: 0xffffff,
+    keyIntensity: 0.75,
+    fillColor: 0xffffff,
+    fillIntensity: 0.7,
+    rimColor: 0xffffff,
+    rimIntensity: 0.25,
+  },
+};
+
+export function CubePreview3D({
+  adjustedCanvas,
+  renderTick,
+  initialRoughness,
+}: CubePreview3DProps) {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const [geometryKind, setGeometryKind] = useState<PreviewGeometry>('cube');
+  const [uvRepeat, setUvRepeat] = useState(2);
+  const [roughness, setRoughness] = useState(
+    Math.max(0.08, Math.min(0.96, initialRoughness))
+  );
+  const [lighting, setLighting] = useState<LightingPreset>('daylight');
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [webglError, setWebglError] = useState<string | null>(null);
+
+  // Sync roughness when opening a different material
+  useEffect(() => {
+    setRoughness(Math.max(0.08, Math.min(0.96, initialRoughness)));
+  }, [initialRoughness]);
+
+  // Persistent Three.js scene refs
+  const sceneRef = useRef<{
+    renderer: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    mesh: THREE.Mesh;
+    material: THREE.MeshStandardMaterial;
+    texture: THREE.CanvasTexture | null;
+    ambient: THREE.AmbientLight;
+    keyLight: THREE.DirectionalLight;
+    fillLight: THREE.DirectionalLight;
+    rimLight: THREE.DirectionalLight;
+    orbit: {
+      theta: number;
+      phi: number;
+      radius: number;
+      targetTheta: number;
+      targetPhi: number;
+      targetRadius: number;
+    };
+    autoRotate: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (sceneRef.current) {
+      sceneRef.current.autoRotate = autoRotate;
+    }
+  }, [autoRotate]);
+
+  // Mount Three.js WebGL scene once
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    } catch {
+      setWebglError('WebGL is unavailable in this browser context.');
+      return;
+    }
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.02;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const initW = Math.max(container.clientWidth, 320);
+    const initH = Math.max(container.clientHeight, 320);
+    renderer.setSize(initW, initH);
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(LIGHTING_PRESETS.daylight.bg);
+
+    const camera = new THREE.PerspectiveCamera(36, initW / initH, 0.1, 100);
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.72);
+    scene.add(ambient);
+
+    const keyLight = new THREE.DirectionalLight(0xfffcf8, 1.45);
+    keyLight.position.set(4.5, 6.2, 5.0);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.65);
+    fillLight.position.set(-5.0, 2.5, 3.0);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.4);
+    rimLight.position.set(0.5, 4.0, -5.5);
+    scene.add(rimLight);
+
+    // Subtle matte studio shadow catcher floor
+    const shadowPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 18),
+      new THREE.ShadowMaterial({ opacity: 0.08 })
+    );
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.y = -1.18;
+    shadowPlane.receiveShadow = true;
+    scene.add(shadowPlane);
+
+    const material = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.65,
+      metalness: 0.03,
+    });
+
+    const cubeGeo = new THREE.BoxGeometry(1.85, 1.85, 1.85);
+    const mesh = new THREE.Mesh(cubeGeo, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+
+    const orbit = {
+      theta: 0.68,
+      phi: 1.14,
+      radius: 4.35,
+      targetTheta: 0.68,
+      targetPhi: 1.14,
+      targetRadius: 4.35,
+    };
+
+    sceneRef.current = {
+      renderer,
+      scene,
+      camera,
+      mesh,
+      material,
+      texture: null,
+      ambient,
+      keyLight,
+      fillLight,
+      rimLight,
+      orbit,
+      autoRotate: false,
+    };
+
+    // Pointer orbit interaction
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+
+    const onPointerDown = (e: PointerEvent) => {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      renderer.domElement.setPointerCapture(e.pointerId);
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      orbit.targetTheta -= dx * 0.0085;
+      orbit.targetPhi = Math.max(0.22, Math.min(Math.PI - 0.25, orbit.targetPhi - dy * 0.0085));
+    };
+    const onPointerUp = () => {
+      dragging = false;
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      orbit.targetRadius = Math.max(2.4, Math.min(7.5, orbit.targetRadius + e.deltaY * 0.0035));
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
+
+    const resizeObserver = new ResizeObserver(() => {
+      const w = Math.max(container.clientWidth, 1);
+      const h = Math.max(container.clientHeight, 1);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+    resizeObserver.observe(container);
+
+    let rafId = 0;
+    const animate = () => {
+      rafId = requestAnimationFrame(animate);
+      const state = sceneRef.current;
+      if (!state) return;
+
+      if (state.autoRotate && !dragging) {
+        orbit.targetTheta += 0.0045;
+      }
+
+      orbit.theta += (orbit.targetTheta - orbit.theta) * 0.12;
+      orbit.phi += (orbit.targetPhi - orbit.phi) * 0.12;
+      orbit.radius += (orbit.targetRadius - orbit.radius) * 0.12;
+
+      camera.position.set(
+        orbit.radius * Math.sin(orbit.phi) * Math.sin(orbit.theta),
+        orbit.radius * Math.cos(orbit.phi),
+        orbit.radius * Math.sin(orbit.phi) * Math.cos(orbit.theta)
+      );
+      camera.lookAt(0, 0, 0);
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('wheel', onWheel);
+      if (sceneRef.current?.texture) {
+        sceneRef.current.texture.dispose();
+      }
+      mesh.geometry.dispose();
+      material.dispose();
+      shadowPlane.geometry.dispose();
+      (shadowPlane.material as THREE.Material).dispose();
+      renderer.dispose();
+      sceneRef.current = null;
+    };
+  }, []);
+
+  // Update geometry when switching Cube / Sphere / Wall Plane
+  useEffect(() => {
+    const state = sceneRef.current;
+    if (!state) return;
+    state.mesh.geometry.dispose();
+    if (geometryKind === 'cube') {
+      state.mesh.geometry = new THREE.BoxGeometry(1.85, 1.85, 1.85);
+      state.mesh.position.y = 0;
+    } else if (geometryKind === 'sphere') {
+      state.mesh.geometry = new THREE.SphereGeometry(1.18, 64, 48);
+      state.mesh.position.y = 0;
+    } else {
+      state.mesh.geometry = new THREE.BoxGeometry(2.6, 2.0, 0.14);
+      state.mesh.position.y = 0;
+    }
+  }, [geometryKind]);
+
+  // Update lighting preset
+  useEffect(() => {
+    const state = sceneRef.current;
+    if (!state) return;
+    const preset = LIGHTING_PRESETS[lighting];
+    state.scene.background = new THREE.Color(preset.bg);
+    state.ambient.color.setHex(preset.ambientColor);
+    state.ambient.intensity = preset.ambientIntensity;
+    state.keyLight.color.setHex(preset.keyColor);
+    state.keyLight.intensity = preset.keyIntensity;
+    state.fillLight.color.setHex(preset.fillColor);
+    state.fillLight.intensity = preset.fillIntensity;
+    state.rimLight.color.setHex(preset.rimColor);
+    state.rimLight.intensity = preset.rimIntensity;
+  }, [lighting]);
+
+  // Update surface roughness
+  useEffect(() => {
+    const state = sceneRef.current;
+    if (!state) return;
+    state.material.roughness = roughness;
+    state.material.metalness = roughness < 0.22 ? 0.12 : 0.03;
+    state.material.needsUpdate = true;
+  }, [roughness]);
+
+  // Bind / refresh live adjusted canvas texture & UV repeat
+  useEffect(() => {
+    const state = sceneRef.current;
+    if (!state || !adjustedCanvas) return;
+
+    if (!state.texture || state.texture.image !== adjustedCanvas) {
+      state.texture?.dispose();
+      const tex = new THREE.CanvasTexture(adjustedCanvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = Math.min(8, state.renderer.capabilities.getMaxAnisotropy());
+      state.texture = tex;
+      state.material.map = tex;
+      state.material.needsUpdate = true;
+    }
+
+    state.texture.repeat.set(uvRepeat, uvRepeat);
+    state.texture.needsUpdate = true;
+  }, [adjustedCanvas, uvRepeat, renderTick]);
+
+  const handleResetOrbit = () => {
+    const state = sceneRef.current;
+    if (!state) return;
+    state.orbit.targetTheta = 0.68;
+    state.orbit.targetPhi = 1.14;
+    state.orbit.targetRadius = 4.35;
+  };
+
+  if (webglError) {
+    return (
+      <div className="flex h-full min-h-[420px] items-center justify-center bg-[#fafaf9] p-8 text-center text-[13px] text-[#5c5c58]">
+        {webglError}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative flex h-full min-h-[440px] flex-col overflow-hidden bg-[#f7f7f5]">
+      {/* Interactive WebGL Stage */}
+      <div
+        ref={mountRef}
+        onDoubleClick={handleResetOrbit}
+        className="relative flex-1 cursor-grab active:cursor-grabbing"
+        title="Drag to orbit · Scroll to zoom · Double-click to reset view"
+      />
+
+      {/* Top-Left Subtle Hint */}
+      <div className="pointer-events-none absolute top-3 left-3.5 rounded-full border border-[#e6e6e3] bg-white/85 px-2.5 py-1 text-[11px] text-[#5c5c58] backdrop-blur-xs">
+        Drag to orbit · Scroll to zoom
+      </div>
+
+      {/* Top-Right Turntable & Reset */}
+      <div className="absolute top-3 right-3.5 flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setAutoRotate((v) => !v)}
+          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium backdrop-blur-xs transition-colors ${
+            autoRotate
+              ? 'border-[#141414] bg-[#141414] text-white'
+              : 'border-[#e6e6e3] bg-white/90 text-[#5c5c58] hover:text-[#141414]'
+          }`}
+          title="Toggle turntable rotation"
+        >
+          {autoRotate ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+          Spin
+        </button>
+        <button
+          type="button"
+          onClick={handleResetOrbit}
+          className="rounded-md border border-[#e6e6e3] bg-white/90 p-1.5 text-[#5c5c58] backdrop-blur-xs hover:text-[#141414]"
+          title="Reset camera angle"
+          aria-label="Reset camera angle"
+        >
+          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.6} />
+        </button>
+      </div>
+
+      {/* Bottom 3D Studio Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e6e6e3] bg-white px-4 py-2.5">
+        {/* Geometry Picker */}
+        <div className="flex items-center gap-1">
+          {(
+            [
+              { id: 'cube', label: 'Cube', icon: Box },
+              { id: 'sphere', label: 'Sphere', icon: Circle },
+              { id: 'plane', label: 'Wall', icon: Square },
+            ] as const
+          ).map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setGeometryKind(id)}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                geometryKind === id
+                  ? 'bg-[#141414] text-white'
+                  : 'bg-[#f4f4f2] text-[#5c5c58] hover:text-[#141414]'
+              }`}
+            >
+              <Icon className="h-3 w-3" strokeWidth={1.6} />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* UV Repeat */}
+        <div className="flex items-center gap-1">
+          <span className="mr-1 text-[11px] font-medium text-[#8a8a84]">Repeat</span>
+          {[1, 2, 3, 4].map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setUvRepeat(r)}
+              className={`rounded-md px-2 py-1 text-[11.5px] font-medium tabular-nums transition-colors ${
+                uvRepeat === r
+                  ? 'bg-[#141414] text-white'
+                  : 'bg-[#f4f4f2] text-[#5c5c58] hover:text-[#141414]'
+              }`}
+            >
+              {r}×
+            </button>
+          ))}
+        </div>
+
+        {/* Lighting Preset */}
+        <div className="flex items-center gap-1">
+          {(Object.keys(LIGHTING_PRESETS) as LightingPreset[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setLighting(key)}
+              className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                lighting === key
+                  ? 'border-[#141414] bg-[#fafaf9] text-[#141414]'
+                  : 'border-transparent text-[#5c5c58] hover:text-[#141414]'
+              }`}
+            >
+              {LIGHTING_PRESETS[key].label}
+            </button>
+          ))}
+        </div>
+
+        {/* Roughness Preview Slider */}
+        <div className="flex min-w-[145px] items-center gap-2">
+          <span className="text-[11px] font-medium text-[#8a8a84]">Roughness</span>
+          <input
+            type="range"
+            min={0.08}
+            max={0.96}
+            step={0.02}
+            value={roughness}
+            onChange={(e) => setRoughness(Number(e.target.value))}
+            className="studio-slider w-20"
+            aria-label="Preview surface roughness"
+          />
+          <span className="w-7 text-right text-[11px] text-[#5c5c58] tabular-nums">
+            {roughness.toFixed(2)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
