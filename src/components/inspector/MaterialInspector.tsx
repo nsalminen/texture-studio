@@ -418,9 +418,9 @@ export function MaterialInspector({
       </div>
 
       {/* Main Split Workspace */}
-      <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_390px]">
+      <div className="grid flex-1 grid-cols-1 gap-4 lg:h-[calc(100vh-172px)] lg:min-h-[560px] lg:grid-cols-[minmax(0,1fr)_390px]">
         {/* Interactive Preview Stage */}
-        <div className="relative flex min-h-[460px] flex-col overflow-hidden rounded-xl border border-[#e6e6e3] bg-white">
+        <div className="relative flex min-h-[460px] flex-col overflow-hidden rounded-xl border border-[#e6e6e3] bg-white lg:min-h-0">
           {!raster ? (
             <div className="flex flex-1 items-center justify-center bg-[#fafaf9] text-[13px] text-[#8a8a84]">
               Preparing high-resolution diffuse swatch…

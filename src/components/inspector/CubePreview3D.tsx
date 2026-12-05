@@ -135,7 +135,12 @@ export function CubePreview3D({
 
     const initW = Math.max(container.clientWidth, 320);
     const initH = Math.max(container.clientHeight, 320);
-    renderer.setSize(initW, initH);
+    renderer.setSize(initW, initH, false);
+    renderer.domElement.style.position = 'absolute';
+    renderer.domElement.style.inset = '0';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -165,10 +170,10 @@ export function CubePreview3D({
     // Subtle matte studio shadow catcher floor
     const shadowPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(18, 18),
-      new THREE.ShadowMaterial({ opacity: 0.08 })
+      new THREE.ShadowMaterial({ opacity: 0.05 })
     );
     shadowPlane.rotation.x = -Math.PI / 2;
-    shadowPlane.position.y = -1.18;
+    shadowPlane.position.y = -1.25;
     shadowPlane.receiveShadow = true;
     scene.add(shadowPlane);
 
@@ -178,7 +183,7 @@ export function CubePreview3D({
       metalness: 0.03,
     });
 
-    const cubeGeo = new THREE.BoxGeometry(1.85, 1.85, 1.85);
+    const cubeGeo = new THREE.BoxGeometry(1.75, 1.75, 1.75);
     const mesh = new THREE.Mesh(cubeGeo, material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -187,10 +192,10 @@ export function CubePreview3D({
     const orbit = {
       theta: 0.68,
       phi: 1.14,
-      radius: 4.35,
+      radius: 4.95,
       targetTheta: 0.68,
       targetPhi: 1.14,
-      targetRadius: 4.35,
+      targetRadius: 4.95,
     };
 
     sceneRef.current = {
@@ -241,12 +246,16 @@ export function CubePreview3D({
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
 
+    let resizeRaf = 0;
     const resizeObserver = new ResizeObserver(() => {
-      const w = Math.max(container.clientWidth, 1);
-      const h = Math.max(container.clientHeight, 1);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        const w = Math.max(container.clientWidth, 1);
+        const h = Math.max(container.clientHeight, 1);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      });
     });
     resizeObserver.observe(container);
 
@@ -276,6 +285,7 @@ export function CubePreview3D({
 
     return () => {
       cancelAnimationFrame(rafId);
+      cancelAnimationFrame(resizeRaf);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -299,7 +309,7 @@ export function CubePreview3D({
     if (!state) return;
     state.mesh.geometry.dispose();
     if (geometryKind === 'cube') {
-      state.mesh.geometry = new THREE.BoxGeometry(1.85, 1.85, 1.85);
+      state.mesh.geometry = new THREE.BoxGeometry(1.75, 1.75, 1.75);
       state.mesh.position.y = 0;
     } else if (geometryKind === 'sphere') {
       state.mesh.geometry = new THREE.SphereGeometry(1.18, 64, 48);
@@ -361,7 +371,7 @@ export function CubePreview3D({
     if (!state) return;
     state.orbit.targetTheta = 0.68;
     state.orbit.targetPhi = 1.14;
-    state.orbit.targetRadius = 4.35;
+    state.orbit.targetRadius = 4.95;
   };
 
   if (webglError) {
@@ -373,12 +383,12 @@ export function CubePreview3D({
   }
 
   return (
-    <div className="relative flex h-full min-h-[440px] flex-col overflow-hidden bg-[#f7f7f5]">
+    <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#f7f7f5]">
       {/* Interactive WebGL Stage */}
       <div
         ref={mountRef}
         onDoubleClick={handleResetOrbit}
-        className="relative flex-1 cursor-grab active:cursor-grabbing"
+        className="relative min-h-0 flex-1 cursor-grab overflow-hidden active:cursor-grabbing"
         title="Drag to orbit · Scroll to zoom · Double-click to reset view"
       />
 
