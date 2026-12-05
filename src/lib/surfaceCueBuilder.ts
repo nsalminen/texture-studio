@@ -75,8 +75,9 @@ function canvasToBase64(canvas: HTMLCanvasElement, mimeType = 'image/jpeg', qual
 
 /**
  * Prepares two complementary visual cues for Nano Banana:
- * 1) Annotated full reference image with an unmistakable reticle / region frame on the target surface.
- * 2) Unobstructed close-up crop around the clicked point so fine grain, weave & color are unoccluded.
+ * 1) Full-room reference image with a clean, tick-free blue circular marker showing global
+ *    room lighting, sunlit vs shaded areas of the same material, and reflective surroundings.
+ * 2) Unobstructed close-up crop around the clicked point showing micro-grain, weave, and joints.
  */
 export async function buildDualSurfaceCues(
   sourceBlob: Blob,
@@ -86,7 +87,7 @@ export async function buildDualSurfaceCues(
   const naturalW = img.naturalWidth;
   const naturalH = img.naturalHeight;
 
-  // --- Cue 1: Annotated Reference Image (max 1536px long edge) ---
+  // --- Cue 1: Annotated Full-Scene Reference Image (max 1536px long edge) ---
   const maxLongEdge = 1536;
   const scale = Math.min(1, maxLongEdge / Math.max(naturalW, naturalH, 1));
   const annW = Math.max(1, Math.round(naturalW * scale));
@@ -104,7 +105,7 @@ export async function buildDualSurfaceCues(
 
   const px = clamp01(samplePoint.x) * annW;
   const py = clamp01(samplePoint.y) * annH;
-  const strokeBase = Math.max(2, Math.round(Math.min(annW, annH) * 0.0045));
+  const strokeBase = Math.max(2.5, Math.round(Math.min(annW, annH) * 0.0045));
 
   if (samplePoint.region && samplePoint.region.width > 0.01 && samplePoint.region.height > 0.01) {
     const rx = clamp01(samplePoint.region.x) * annW;
@@ -117,53 +118,26 @@ export async function buildDualSurfaceCues(
     annCtx.strokeRect(rx, ry, rw, rh);
 
     annCtx.lineWidth = strokeBase;
-    annCtx.strokeStyle = '#E11D48';
+    annCtx.strokeStyle = '#2563EB';
     annCtx.strokeRect(rx, ry, rw, rh);
-  }
+  } else {
+    // Clean minimalist circular halo (no gun crosshair ticks)
+    const radius = Math.max(20, Math.round(Math.min(annW, annH) * 0.03));
 
-  // Draw crisp architectural target reticle (leaves center open so pixels remain visible)
-  const radius = Math.max(18, Math.round(Math.min(annW, annH) * 0.032));
-  const tickLen = Math.round(radius * 0.55);
-
-  annCtx.lineCap = 'round';
-  // White outer halo
-  annCtx.beginPath();
-  annCtx.arc(px, py, radius, 0, Math.PI * 2);
-  annCtx.lineWidth = strokeBase + 3;
-  annCtx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-  annCtx.stroke();
-
-  // Vermilion reticle ring
-  annCtx.beginPath();
-  annCtx.arc(px, py, radius, 0, Math.PI * 2);
-  annCtx.lineWidth = strokeBase;
-  annCtx.strokeStyle = '#E11D48';
-  annCtx.stroke();
-
-  // Crosshair ticks outside the ring
-  const ticks: Array<[number, number, number, number]> = [
-    [px, py - radius - tickLen, px, py - radius + 2],
-    [px, py + radius - 2, px, py + radius + tickLen],
-    [px - radius - tickLen, py, px - radius + 2, py],
-    [px + radius - 2, py, px + radius + tickLen, py],
-  ];
-  for (const [x1, y1, x2, y2] of ticks) {
     annCtx.beginPath();
-    annCtx.moveTo(x1, y1);
-    annCtx.lineTo(x2, y2);
-    annCtx.lineWidth = strokeBase + 2;
+    annCtx.arc(px, py, radius, 0, Math.PI * 2);
+    annCtx.lineWidth = strokeBase + 3;
     annCtx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
     annCtx.stroke();
 
     annCtx.beginPath();
-    annCtx.moveTo(x1, y1);
-    annCtx.lineTo(x2, y2);
+    annCtx.arc(px, py, radius, 0, Math.PI * 2);
     annCtx.lineWidth = strokeBase;
-    annCtx.strokeStyle = '#E11D48';
+    annCtx.strokeStyle = '#2563EB';
     annCtx.stroke();
   }
 
-  // --- Cue 2: Clean Unobstructed Close-Up Crop (512×512) ---
+  // --- Cue 2: Clean Unobstructed Detail Crop (512×512) ---
   const cropOutSize = 512;
   const cropCanvas = document.createElement('canvas');
   cropCanvas.width = cropOutSize;
@@ -177,14 +151,14 @@ export async function buildDualSurfaceCues(
   let srcH: number;
 
   if (samplePoint.region && samplePoint.region.width > 0.015 && samplePoint.region.height > 0.015) {
-    const padX = samplePoint.region.width * 0.12;
-    const padY = samplePoint.region.height * 0.12;
+    const padX = samplePoint.region.width * 0.14;
+    const padY = samplePoint.region.height * 0.14;
     srcX = clamp01(samplePoint.region.x - padX) * naturalW;
     srcY = clamp01(samplePoint.region.y - padY) * naturalH;
     srcW = Math.min(naturalW - srcX, (samplePoint.region.width + padX * 2) * naturalW);
     srcH = Math.min(naturalH - srcY, (samplePoint.region.height + padY * 2) * naturalH);
   } else {
-    const cropSpan = Math.max(96, Math.round(Math.min(naturalW, naturalH) * 0.24));
+    const cropSpan = Math.max(112, Math.round(Math.min(naturalW, naturalH) * 0.26));
     const halfSpan = cropSpan / 2;
     srcX = Math.max(0, Math.min(naturalW - cropSpan, clamp01(samplePoint.x) * naturalW - halfSpan));
     srcY = Math.max(0, Math.min(naturalH - cropSpan, clamp01(samplePoint.y) * naturalH - halfSpan));

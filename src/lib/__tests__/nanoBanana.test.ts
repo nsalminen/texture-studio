@@ -27,7 +27,7 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
     });
   });
 
-  it('builds interior-design orthographic prompts with seamless & supplemental directives', () => {
+  it('builds de-lit intrinsic albedo prompts with reflection removal and blue circular marker', () => {
     const prompt = buildTextureGenerationPrompt({
       mode: 'initial',
       width: 1000,
@@ -39,10 +39,28 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
 
     expect(prompt).toContain('SEAMLESS TILING');
     expect(prompt).toContain('ORTHOGRAPHIC FLAT VIEW');
-    expect(prompt).toContain('UNIFORM ALBEDO LIGHTING');
+    expect(prompt).toContain('PHYSICAL DE-LIGHTING & REFLECTION REMOVAL');
+    expect(prompt).toContain('RECOVER TRUE UNLIT COLOR VALUE');
+    expect(prompt).toContain('COMPLETELY STRIP ENVIRONMENTAL REFLECTIONS');
+    expect(prompt).toContain('blue circular marker');
+    expect(prompt).not.toContain('reticle');
     expect(prompt).toContain('42% from left, 73% from top');
     expect(prompt).toContain('Warmer oak undertone with tighter grain');
     expect(prompt).toContain('```json');
+  });
+
+  it('requests natural Korean descriptive metadata when locale is ko while preserving canonical enums', () => {
+    const prompt = buildTextureGenerationPrompt({
+      mode: 'initial',
+      width: 1000,
+      height: 1000,
+      seamless: true,
+      samplePoint: { x: 0.5, y: 0.5 },
+      locale: 'ko',
+    });
+
+    expect(prompt).toContain('natural Korean interior-design terminology');
+    expect(prompt).toContain('exact English enum values');
   });
 
   it('switches cleanly to slab prompt when seamless is false and refine mode when iterating', () => {

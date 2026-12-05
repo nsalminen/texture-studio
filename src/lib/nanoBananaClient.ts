@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { getMessages } from '../i18n/I18nContext';
 import { addMaterialVersion, createMaterialWithVersion, getImageBlob, getSourceImage } from './db';
 import { createThumbnailBlob } from './hash';
 import { parseMaterialMetadata } from './metadataParser';
@@ -133,7 +134,7 @@ async function invokeFallbackTagger(params: {
   const thumb = await createThumbnailBlob(params.textureBlob, 384, 0.82);
   const dataBase64 = await blobToBase64(thumb);
   const mimeType = thumb.type || 'image/jpeg';
-  const prompt = buildFallbackTaggingPrompt();
+  const prompt = buildFallbackTaggingPrompt(params.settings.language);
   const clientKey = params.settings.apiKey.trim();
 
   if (clientKey) {
@@ -216,7 +217,8 @@ export interface GenerateMaterialRequest {
 export async function generateNewMaterial(
   req: GenerateMaterialRequest
 ): Promise<{ material: MaterialRecord; version: MaterialVersionRecord }> {
-  req.onStatus?.('Preparing surface cues…');
+  const st = getMessages(req.settings.language).status;
+  req.onStatus?.(st.preparingCues);
   const cues = await buildDualSurfaceCues(req.sourceImage.blob, req.samplePoint);
   const { aspectRatio, imageSize } = selectNanoBananaImageConfig(req.width, req.height);
   const prompt = buildTextureGenerationPrompt({
@@ -226,9 +228,10 @@ export async function generateNewMaterial(
     seamless: req.seamless,
     samplePoint: req.samplePoint,
     supplementalRequest: req.supplementalRequest,
+    locale: req.settings.language,
   });
 
-  req.onStatus?.('Generating diffuse texture with Nano Banana…');
+  req.onStatus?.(st.generatingWithNB);
   const raw = await invokeNanoBanana({
     settings: req.settings,
     hasServerApiKey: req.hasServerApiKey,
@@ -241,11 +244,11 @@ export async function generateNewMaterial(
     imageSize,
   });
 
-  req.onStatus?.(`Resampling to exact ${req.width} × ${req.height} px…`);
+  req.onStatus?.(st.resampling(req.width, req.height));
   const rawBlob = base64ToBlob(raw.imageBase64, raw.mimeType);
   const exactBlob = await resampleTextureBlob(rawBlob, req.width, req.height);
 
-  req.onStatus?.('Extracting semantic tags & V-Ray metadata…');
+  req.onStatus?.(st.extractingTags);
   const { suggestedName, metadata } = await resolveMetadataWithFallback({
     rawText: raw.text,
     textureBlob: exactBlob,
@@ -260,7 +263,7 @@ export async function generateNewMaterial(
     model: getActiveModelId(req.settings),
   };
 
-  req.onStatus?.('Caching in browser library…');
+  req.onStatus?.(st.caching);
   const { material, version } = await createMaterialWithVersion({
     name: suggestedName ?? `${metadata.primaryColor} ${metadata.subMaterial}`,
     sourceImageId: req.sourceImage.id,
@@ -290,7 +293,8 @@ export interface IterateMaterialRequest {
 export async function iterateMaterialVersion(
   req: IterateMaterialRequest
 ): Promise<{ material: MaterialRecord; version: MaterialVersionRecord }> {
-  req.onStatus?.('Preparing reference context…');
+  const st = getMessages(req.settings.language).status;
+  req.onStatus?.(st.preparingIteration);
 
   const images: ImageInputPart[] = [];
 
@@ -329,12 +333,11 @@ export async function iterateMaterialVersion(
     seamless: req.seamless,
     samplePoint: req.material.samplePoint,
     supplementalRequest: req.supplementalRequest,
+    locale: req.settings.language,
   });
 
   req.onStatus?.(
-    req.mode === 'redo'
-      ? 'Regenerating fresh texture variation…'
-      : 'Applying supplemental refinement with Nano Banana…'
+    req.mode === 'redo' ? st.regeneratingVariation : st.applyingRefinement
   );
   const raw = await invokeNanoBanana({
     settings: req.settings,
@@ -345,11 +348,11 @@ export async function iterateMaterialVersion(
     imageSize,
   });
 
-  req.onStatus?.(`Resampling to exact ${req.width} × ${req.height} px…`);
+  req.onStatus?.(st.resampling(req.width, req.height));
   const rawBlob = base64ToBlob(raw.imageBase64, raw.mimeType);
   const exactBlob = await resampleTextureBlob(rawBlob, req.width, req.height);
 
-  req.onStatus?.('Updating semantic metadata…');
+  req.onStatus?.(st.updatingMetadata);
   const { metadata } = await resolveMetadataWithFallback({
     rawText: raw.text,
     textureBlob: exactBlob,
@@ -364,7 +367,7 @@ export async function iterateMaterialVersion(
     model: getActiveModelId(req.settings),
   };
 
-  req.onStatus?.('Saving new version…');
+  req.onStatus?.(st.savingVersion);
   const note =
     req.supplementalRequest?.trim() ||
     (req.mode === 'redo' ? 'Regenerated from reference surface' : 'Refined texture');
