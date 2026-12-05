@@ -1,0 +1,217 @@
+import { blobToArrayBuffer, loadImageFromBlob } from './hash';
+
+export interface NanoBananaImageConfig {
+  aspectRatio: string;
+  imageSize: '1K' | '2K' | '4K';
+}
+
+const SUPPORTED_ASPECT_RATIOS: Array<{ label: string; ratio: number }> = [
+  { label: '1:1', ratio: 1 },
+  { label: '5:4', ratio: 5 / 4 },
+  { label: '4:5', ratio: 4 / 5 },
+  { label: '4:3', ratio: 4 / 3 },
+  { label: '3:4', ratio: 3 / 4 },
+  { label: '3:2', ratio: 3 / 2 },
+  { label: '2:3', ratio: 2 / 3 },
+  { label: '16:9', ratio: 16 / 9 },
+  { label: '9:16', ratio: 9 / 16 },
+  { label: '21:9', ratio: 21 / 9 },
+];
+
+export function selectNanoBananaImageConfig(width: number, height: number): NanoBananaImageConfig {
+  const safeW = Math.max(64, width);
+  const safeH = Math.max(64, height);
+  const targetRatio = safeW / safeH;
+
+  let best = SUPPORTED_ASPECT_RATIOS[0];
+  let bestDelta = Math.abs(Math.log(targetRatio / best.ratio));
+  for (const candidate of SUPPORTED_ASPECT_RATIOS) {
+    const delta = Math.abs(Math.log(targetRatio / candidate.ratio));
+    if (delta < bestDelta) {
+      best = candidate;
+      bestDelta = delta;
+    }
+  }
+
+  const maxSide = Math.max(safeW, safeH);
+  let imageSize: '1K' | '2K' | '4K' = '1K';
+  if (maxSide > 2048) {
+    imageSize = '4K';
+  } else if (maxSide > 1024) {
+    imageSize = '2K';
+  }
+
+  return {
+    aspectRatio: best.label,
+    imageSize,
+  };
+}
+
+export function base64ToBlob(base64: string, mimeType = 'image/png'): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
+}
+
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const buffer = await blobToArrayBuffer(blob);
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+/**
+ * Resamples a generated image Blob to the exact requested pixel dimensions (e.g., 1000×1000 px)
+ * using center-crop cover scaling so proportions are never distorted.
+ */
+export async function resampleTextureBlob(
+  blob: Blob,
+  targetWidth: number,
+  targetHeight: number
+): Promise<Blob> {
+  const img = await loadImageFromBlob(blob);
+  const srcW = img.naturalWidth;
+  const srcH = img.naturalHeight;
+
+  if (srcW === targetWidth && srcH === targetHeight && blob.type === 'image/png') {
+    return blob;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable for texture resampling.');
+
+  const srcAspect = srcW / srcH;
+  const dstAspect = targetWidth / targetHeight;
+
+  let sx = 0;
+  let sy = 0;
+  let sw = srcW;
+  let sh = srcH;
+
+  if (srcAspect > dstAspect) {
+    sw = srcH * dstAspect;
+    sx = (srcW - sw) / 2;
+  } else if (srcAspect < dstAspect) {
+    sh = srcW / dstAspect;
+    sy = (srcH - sh) / 2;
+  }
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight);
+
+  const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!out) throw new Error('Failed to encode resampled PNG texture.');
+  return out;
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  return (
+    '#' +
+    [r, g, b]
+      .map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase()
+  );
+}
+
+function colorDistSq(a: [number, number, number], b: [number, number, number]): number {
+  const dr = a[0] - b[0];
+  const dg = a[1] - b[1];
+  const db = a[2] - b[2];
+  return dr * dr + dg * dg + db * db;
+}
+
+/**
+ * Quantizes pixel RGB tuples (exposed for direct unit testing) into `count` distinct dominant hexes.
+ */
+export function quantizeRgbSamplesToHexes(
+  pixels: Array<[number, number, number]>,
+  count = 5
+): string[] {
+  if (pixels.length === 0) return [];
+
+  // 5-bit per channel histogram bucket quantization (fast, deterministic, ideal for material swatches)
+  const buckets = new Map<number, { r: number; g: number; b: number; n: number }>();
+  for (const [r, g, b] of pixels) {
+    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+    const entry = buckets.get(key);
+    if (entry) {
+      entry.r += r;
+      entry.g += g;
+      entry.b += b;
+      entry.n += 1;
+    } else {
+      buckets.set(key, { r, g, b, n: 1 });
+    }
+  }
+
+  const sorted = Array.from(buckets.values())
+    .sort((a, b) => b.n - a.n)
+    .map((entry) => ({
+      rgb: [entry.r / entry.n, entry.g / entry.n, entry.b / entry.n] as [number, number, number],
+      n: entry.n,
+    }));
+
+  const selected: Array<[number, number, number]> = [];
+  const minDistSq = 28 * 28; // Ensure swatches are visually distinct
+
+  for (const item of sorted) {
+    if (selected.length >= count) break;
+    const tooClose = selected.some((existing) => colorDistSq(existing, item.rgb) < minDistSq);
+    if (!tooClose) {
+      selected.push(item.rgb);
+    }
+  }
+
+  // Fill remaining slots with slightly relaxed threshold if material is near-monochrome
+  if (selected.length < Math.min(3, sorted.length)) {
+    for (const item of sorted) {
+      if (selected.length >= Math.min(3, count)) break;
+      const tooClose = selected.some((existing) => colorDistSq(existing, item.rgb) < 10 * 10);
+      if (!tooClose) {
+        selected.push(item.rgb);
+      }
+    }
+  }
+
+  return selected.map(([r, g, b]) => rgbToHex(r, g, b));
+}
+
+/**
+ * Extracts dominant hex palette directly from a generated texture Blob.
+ */
+export async function extractDominantHexesFromBlob(blob: Blob, count = 5): Promise<string[]> {
+  if (typeof document === 'undefined') return [];
+  try {
+    const img = await loadImageFromBlob(blob);
+    const sampleSize = 48;
+    const canvas = document.createElement('canvas');
+    canvas.width = sampleSize;
+    canvas.height = sampleSize;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return [];
+
+    ctx.drawImage(img, 0, 0, sampleSize, sampleSize);
+    const { data } = ctx.getImageData(0, 0, sampleSize, sampleSize);
+    const pixels: Array<[number, number, number]> = [];
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue;
+      pixels.push([data[i], data[i + 1], data[i + 2]]);
+    }
+    return quantizeRgbSamplesToHexes(pixels, count);
+  } catch {
+    return [];
+  }
+}

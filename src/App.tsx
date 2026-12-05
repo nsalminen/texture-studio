@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Header, type ActiveTab } from './components/Header';
 import { SettingsDialog } from './components/SettingsDialog';
+import { GenerationPanel } from './components/create/GenerationPanel';
 import { SourceDropzone } from './components/create/SourceDropzone';
 import { SurfacePickerCanvas } from './components/create/SurfacePickerCanvas';
 import {
@@ -8,8 +9,15 @@ import {
   listMaterialSummaries,
   listSourceImages,
 } from './lib/db';
+import { generateNewMaterial, iterateMaterialVersion } from './lib/nanoBananaClient';
 import { fetchServerConfig, loadSettings, saveSettings } from './lib/settings';
-import type { MaterialSummary, SamplePoint, SourceImageRecord } from './types/material';
+import type {
+  MaterialRecord,
+  MaterialSummary,
+  MaterialVersionRecord,
+  SamplePoint,
+  SourceImageRecord,
+} from './types/material';
 import type { StudioSettings } from './types/settings';
 
 export function App() {
@@ -24,6 +32,14 @@ export function App() {
   const [activeSource, setActiveSource] = useState<SourceImageRecord | null>(null);
   const [deduplicatedNotice, setDeduplicatedNotice] = useState(false);
   const [samplePoint, setSamplePoint] = useState<SamplePoint | null>(null);
+
+  const [activeCreatedMaterial, setActiveCreatedMaterial] = useState<MaterialRecord | null>(null);
+  const [activeCreatedVersion, setActiveCreatedVersion] = useState<MaterialVersionRecord | null>(
+    null
+  );
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
+  const [generationError, setGenerationError] = useState<string | null>(null);
 
   const refreshData = useCallback(async () => {
     const [sources, summaries] = await Promise.all([
@@ -68,7 +84,18 @@ export function App() {
     setActiveSource(record);
     setDeduplicatedNotice(deduplicated);
     setSamplePoint(null);
+    setActiveCreatedMaterial(null);
+    setActiveCreatedVersion(null);
+    setGenerationError(null);
     void refreshData();
+  };
+
+  const handleSampleChange = (pt: SamplePoint | null) => {
+    setSamplePoint(pt);
+    // Picking a new spot starts a fresh material extraction unless still viewing same spot
+    setActiveCreatedMaterial(null);
+    setActiveCreatedVersion(null);
+    setGenerationError(null);
   };
 
   const handleDeleteUnusedSource = async (sourceId: string) => {
@@ -78,6 +105,74 @@ export function App() {
       setSamplePoint(null);
     }
     void refreshData();
+  };
+
+  const handleGenerate = async (opts: {
+    width: number;
+    height: number;
+    seamless: boolean;
+    supplementalRequest: string;
+  }) => {
+    if (!activeSource || !samplePoint) return;
+    setIsGenerating(true);
+    setGenerationError(null);
+    setStatusMessage('Preparing surface cues…');
+    try {
+      const { material, version } = await generateNewMaterial({
+        sourceImage: activeSource,
+        samplePoint,
+        width: opts.width,
+        height: opts.height,
+        seamless: opts.seamless,
+        supplementalRequest: opts.supplementalRequest,
+        settings,
+        hasServerApiKey,
+        onStatus: setStatusMessage,
+      });
+      setActiveCreatedMaterial(material);
+      setActiveCreatedVersion(version);
+      await refreshData();
+    } catch (err) {
+      setGenerationError(err instanceof Error ? err.message : 'Texture generation failed.');
+    } finally {
+      setIsGenerating(false);
+      setStatusMessage('');
+    }
+  };
+
+  const handleIterate = async (opts: {
+    mode: 'redo' | 'refine';
+    width: number;
+    height: number;
+    seamless: boolean;
+    supplementalRequest: string;
+  }) => {
+    if (!activeCreatedMaterial || !activeCreatedVersion) return;
+    setIsGenerating(true);
+    setGenerationError(null);
+    setStatusMessage('Preparing iteration…');
+    try {
+      const { material, version } = await iterateMaterialVersion({
+        material: activeCreatedMaterial,
+        baseVersion: activeCreatedVersion,
+        mode: opts.mode,
+        width: opts.width,
+        height: opts.height,
+        seamless: opts.seamless,
+        supplementalRequest: opts.supplementalRequest,
+        settings,
+        hasServerApiKey,
+        onStatus: setStatusMessage,
+      });
+      setActiveCreatedMaterial(material);
+      setActiveCreatedVersion(version);
+      await refreshData();
+    } catch (err) {
+      setGenerationError(err instanceof Error ? err.message : 'Iteration failed.');
+    } finally {
+      setIsGenerating(false);
+      setStatusMessage('');
+    }
   };
 
   const hasApiKey = Boolean(settings.apiKey.trim()) || hasServerApiKey;
@@ -95,33 +190,44 @@ export function App() {
       <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-5 py-5">
         {activeTab === 'create' ? (
           activeSource ? (
-            <div className="grid flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+            <div className="grid flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_390px]">
               <SurfacePickerCanvas
                 sourceImage={activeSource}
                 samplePoint={samplePoint}
-                onSampleChange={setSamplePoint}
+                onSampleChange={handleSampleChange}
                 existingMaterials={existingMaterialsForSource}
+                onInspectExistingMaterial={() => setActiveTab('library')}
                 onChangeSource={() => {
                   setActiveSource(null);
                   setSamplePoint(null);
+                  setActiveCreatedMaterial(null);
+                  setActiveCreatedVersion(null);
                   setDeduplicatedNotice(false);
+                  setGenerationError(null);
                 }}
                 deduplicatedNotice={deduplicatedNotice}
               />
 
-              <aside className="flex flex-col rounded-xl border border-[#e6e6e3] bg-[#fafaf9] p-5">
-                <p className="text-[11px] font-medium tracking-[0.08em] text-[#8a8a84] uppercase">
-                  Diffuse Map Generator
-                </p>
-                <h2 className="mt-1 text-[16px] font-medium text-[#141414]">
-                  {samplePoint ? 'Surface Ready' : 'Select a Surface'}
-                </h2>
-                <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#5c5c58]">
-                  {samplePoint
-                    ? `Target locked at (${Math.round(samplePoint.x * 100)}%, ${Math.round(samplePoint.y * 100)}%). Nano Banana generation panel wires in next commit.`
-                    : 'Click any surface on the reference photo to target it for texture extraction.'}
-                </p>
-              </aside>
+              <GenerationPanel
+                samplePoint={samplePoint}
+                settings={settings}
+                hasApiKey={hasApiKey}
+                isGenerating={isGenerating}
+                statusMessage={statusMessage}
+                errorMessage={generationError}
+                activeMaterial={activeCreatedMaterial}
+                activeVersion={activeCreatedVersion}
+                onGenerate={handleGenerate}
+                onIterate={handleIterate}
+                onResetToNewSample={() => {
+                  setSamplePoint(null);
+                  setActiveCreatedMaterial(null);
+                  setActiveCreatedVersion(null);
+                  setGenerationError(null);
+                }}
+                onOpenInspector={() => setActiveTab('library')}
+                onOpenSettings={() => setSettingsOpen(true)}
+              />
             </div>
           ) : (
             <SourceDropzone
@@ -137,7 +243,9 @@ export function App() {
               Material Library
             </p>
             <h2 className="mt-2 text-[18px] font-medium tracking-[-0.015em] text-[#141414]">
-              Your cached materials will appear here
+              {materialSummaries.length > 0
+                ? `${materialSummaries.length} cached materials ready — Library UI arrives in Commit 5`
+                : 'Your cached materials will appear here'}
             </h2>
           </section>
         )}

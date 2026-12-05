@@ -1,0 +1,387 @@
+import { GoogleGenAI } from '@google/genai';
+import { addMaterialVersion, createMaterialWithVersion, getImageBlob, getSourceImage } from './db';
+import { createThumbnailBlob } from './hash';
+import { parseMaterialMetadata } from './metadataParser';
+import { buildFallbackTaggingPrompt, buildTextureGenerationPrompt } from './promptBuilder';
+import { buildDualSurfaceCues } from './surfaceCueBuilder';
+import {
+  base64ToBlob,
+  blobToBase64,
+  extractDominantHexesFromBlob,
+  resampleTextureBlob,
+  selectNanoBananaImageConfig,
+} from './textureResampler';
+import type {
+  GenerationParams,
+  MaterialMetadata,
+  MaterialRecord,
+  MaterialVersionRecord,
+  SamplePoint,
+  SourceImageRecord,
+} from '../types/material';
+import { getActiveModelId, type StudioSettings } from '../types/settings';
+
+interface RawGenerationResponse {
+  imageBase64: string;
+  mimeType: string;
+  text: string;
+}
+
+interface ImageInputPart {
+  mimeType: string;
+  dataBase64: string;
+}
+
+/**
+ * Calls Nano Banana either directly via `@google/genai` (when the user entered a BYOK key in Settings,
+ * enabling static deployments too) or via `/api/generate` (when using `.env.local` server-side key).
+ */
+async function invokeNanoBanana(params: {
+  settings: StudioSettings;
+  hasServerApiKey: boolean;
+  prompt: string;
+  images: ImageInputPart[];
+  aspectRatio: string;
+  imageSize: '1K' | '2K' | '4K';
+}): Promise<RawGenerationResponse> {
+  const model = getActiveModelId(params.settings);
+  const clientKey = params.settings.apiKey.trim();
+
+  if (clientKey) {
+    const ai = new GoogleGenAI({ apiKey: clientKey });
+    const contents: Array<
+      { text: string } | { inlineData: { mimeType: string; data: string } }
+    > = params.images.map((img) => ({
+      inlineData: { mimeType: img.mimeType, data: img.dataBase64 },
+    }));
+    contents.push({ text: params.prompt });
+
+    const response = await ai.models.generateContent({
+      model,
+      contents,
+      config: {
+        responseModalities: ['TEXT', 'IMAGE'],
+        imageConfig: {
+          aspectRatio: params.aspectRatio,
+          imageSize: params.imageSize,
+        },
+      },
+    });
+
+    let text = '';
+    let imageBase64: string | null = null;
+    let mimeType = 'image/png';
+
+    const parts = response.candidates?.[0]?.content?.parts ?? [];
+    for (const part of parts) {
+      if (part.text) {
+        text += (text ? '\n' : '') + part.text;
+      } else if (part.inlineData?.data && !imageBase64) {
+        imageBase64 = part.inlineData.data;
+        mimeType = part.inlineData.mimeType ?? 'image/png';
+      }
+    }
+
+    if (!imageBase64) {
+      throw new Error(
+        text.trim() ||
+          'Nano Banana returned no image. Try clicking a clearer area of the surface or adjusting your note.'
+      );
+    }
+
+    return { imageBase64, mimeType, text };
+  }
+
+  if (!params.hasServerApiKey) {
+    throw new Error(
+      'Gemini API key not configured. Open Settings to enter your API key or set GEMINI_API_KEY in .env.local.'
+    );
+  }
+
+  const res = await fetch('/api/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      prompt: params.prompt,
+      images: params.images,
+      aspectRatio: params.aspectRatio,
+      imageSize: params.imageSize,
+    }),
+  });
+
+  const payload = (await res.json()) as Partial<RawGenerationResponse> & { error?: string };
+  if (!res.ok || !payload.imageBase64) {
+    throw new Error(payload.error || `Generation failed (${res.status}).`);
+  }
+
+  return {
+    imageBase64: payload.imageBase64,
+    mimeType: payload.mimeType ?? 'image/png',
+    text: payload.text ?? '',
+  };
+}
+
+/**
+ * Fallback semantic tagger via `gemini-2.5-flash` if Nano Banana returns image-only output.
+ */
+async function invokeFallbackTagger(params: {
+  settings: StudioSettings;
+  hasServerApiKey: boolean;
+  textureBlob: Blob;
+}): Promise<string> {
+  const thumb = await createThumbnailBlob(params.textureBlob, 384, 0.82);
+  const dataBase64 = await blobToBase64(thumb);
+  const mimeType = thumb.type || 'image/jpeg';
+  const prompt = buildFallbackTaggingPrompt();
+  const clientKey = params.settings.apiKey.trim();
+
+  if (clientKey) {
+    const ai = new GoogleGenAI({ apiKey: clientKey });
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: [{ inlineData: { mimeType, data: dataBase64 } }, { text: prompt }],
+      config: { responseMimeType: 'application/json' },
+    });
+    return (
+      response.candidates?.[0]?.content?.parts
+        ?.map((p) => p.text ?? '')
+        .join('\n')
+        .trim() ?? ''
+    );
+  }
+
+  if (!params.hasServerApiKey) return '';
+
+  const res = await fetch('/api/tag', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      image: { mimeType, dataBase64 },
+      prompt,
+      model: 'gemini-2.5-flash',
+    }),
+  });
+  if (!res.ok) return '';
+  const data = (await res.json()) as { text?: string };
+  return data.text ?? '';
+}
+
+async function resolveMetadataWithFallback(params: {
+  rawText: string;
+  textureBlob: Blob;
+  settings: StudioSettings;
+  hasServerApiKey: boolean;
+}): Promise<{ suggestedName: string | null; metadata: MaterialMetadata }> {
+  const dominantHexes = await extractDominantHexesFromBlob(params.textureBlob, 5);
+  const initialParsed = parseMaterialMetadata(params.rawText, dominantHexes);
+  if (initialParsed.hadStructuredJson) {
+    return {
+      suggestedName: initialParsed.suggestedName,
+      metadata: initialParsed.metadata,
+    };
+  }
+
+  try {
+    const fallbackText = await invokeFallbackTagger({
+      settings: params.settings,
+      hasServerApiKey: params.hasServerApiKey,
+      textureBlob: params.textureBlob,
+    });
+    const fallbackParsed = parseMaterialMetadata(fallbackText, dominantHexes);
+    return {
+      suggestedName: fallbackParsed.suggestedName,
+      metadata: fallbackParsed.metadata,
+    };
+  } catch {
+    return {
+      suggestedName: initialParsed.suggestedName,
+      metadata: initialParsed.metadata,
+    };
+  }
+}
+
+export interface GenerateMaterialRequest {
+  sourceImage: SourceImageRecord;
+  samplePoint: SamplePoint;
+  width: number;
+  height: number;
+  seamless: boolean;
+  supplementalRequest?: string;
+  settings: StudioSettings;
+  hasServerApiKey: boolean;
+  onStatus?: (stage: string) => void;
+}
+
+export async function generateNewMaterial(
+  req: GenerateMaterialRequest
+): Promise<{ material: MaterialRecord; version: MaterialVersionRecord }> {
+  req.onStatus?.('Preparing surface cues…');
+  const cues = await buildDualSurfaceCues(req.sourceImage.blob, req.samplePoint);
+  const { aspectRatio, imageSize } = selectNanoBananaImageConfig(req.width, req.height);
+  const prompt = buildTextureGenerationPrompt({
+    mode: 'initial',
+    width: req.width,
+    height: req.height,
+    seamless: req.seamless,
+    samplePoint: req.samplePoint,
+    supplementalRequest: req.supplementalRequest,
+  });
+
+  req.onStatus?.('Generating diffuse texture with Nano Banana…');
+  const raw = await invokeNanoBanana({
+    settings: req.settings,
+    hasServerApiKey: req.hasServerApiKey,
+    prompt,
+    images: [
+      { mimeType: cues.annotatedMimeType, dataBase64: cues.annotatedBase64 },
+      { mimeType: cues.cropMimeType, dataBase64: cues.cropBase64 },
+    ],
+    aspectRatio,
+    imageSize,
+  });
+
+  req.onStatus?.(`Resampling to exact ${req.width} × ${req.height} px…`);
+  const rawBlob = base64ToBlob(raw.imageBase64, raw.mimeType);
+  const exactBlob = await resampleTextureBlob(rawBlob, req.width, req.height);
+
+  req.onStatus?.('Extracting semantic tags & V-Ray metadata…');
+  const { suggestedName, metadata } = await resolveMetadataWithFallback({
+    rawText: raw.text,
+    textureBlob: exactBlob,
+    settings: req.settings,
+    hasServerApiKey: req.hasServerApiKey,
+  });
+
+  const generationParams: GenerationParams = {
+    width: req.width,
+    height: req.height,
+    seamless: req.seamless,
+    model: getActiveModelId(req.settings),
+  };
+
+  req.onStatus?.('Caching in browser library…');
+  const { material, version } = await createMaterialWithVersion({
+    name: suggestedName ?? `${metadata.primaryColor} ${metadata.subMaterial}`,
+    sourceImageId: req.sourceImage.id,
+    samplePoint: req.samplePoint,
+    metadata,
+    textureBlob: exactBlob,
+    generationParams,
+    note: req.supplementalRequest?.trim() ?? '',
+  });
+
+  return { material, version };
+}
+
+export interface IterateMaterialRequest {
+  material: MaterialRecord;
+  baseVersion: MaterialVersionRecord;
+  mode: 'redo' | 'refine';
+  width: number;
+  height: number;
+  seamless: boolean;
+  supplementalRequest?: string;
+  settings: StudioSettings;
+  hasServerApiKey: boolean;
+  onStatus?: (stage: string) => void;
+}
+
+export async function iterateMaterialVersion(
+  req: IterateMaterialRequest
+): Promise<{ material: MaterialRecord; version: MaterialVersionRecord }> {
+  req.onStatus?.('Preparing reference context…');
+
+  const images: ImageInputPart[] = [];
+
+  if (req.mode === 'refine') {
+    const activeBlobRec = await getImageBlob(req.baseVersion.baseBlobId);
+    if (!activeBlobRec) {
+      throw new Error('Current texture blob missing from browser cache.');
+    }
+    const currentThumb = await createThumbnailBlob(activeBlobRec.blob, 1536, 0.94);
+    images.push({
+      mimeType: currentThumb.type || 'image/jpeg',
+      dataBase64: await blobToBase64(currentThumb),
+    });
+  }
+
+  if (req.material.sourceImageId && req.material.samplePoint) {
+    const sourceRec = await getSourceImage(req.material.sourceImageId);
+    if (sourceRec) {
+      const cues = await buildDualSurfaceCues(sourceRec.blob, req.material.samplePoint);
+      images.push(
+        { mimeType: cues.annotatedMimeType, dataBase64: cues.annotatedBase64 },
+        { mimeType: cues.cropMimeType, dataBase64: cues.cropBase64 }
+      );
+    }
+  }
+
+  if (images.length === 0) {
+    throw new Error('No source reference or active texture available to iterate from.');
+  }
+
+  const { aspectRatio, imageSize } = selectNanoBananaImageConfig(req.width, req.height);
+  const prompt = buildTextureGenerationPrompt({
+    mode: req.mode,
+    width: req.width,
+    height: req.height,
+    seamless: req.seamless,
+    samplePoint: req.material.samplePoint,
+    supplementalRequest: req.supplementalRequest,
+  });
+
+  req.onStatus?.(
+    req.mode === 'redo'
+      ? 'Regenerating fresh texture variation…'
+      : 'Applying supplemental refinement with Nano Banana…'
+  );
+  const raw = await invokeNanoBanana({
+    settings: req.settings,
+    hasServerApiKey: req.hasServerApiKey,
+    prompt,
+    images,
+    aspectRatio,
+    imageSize,
+  });
+
+  req.onStatus?.(`Resampling to exact ${req.width} × ${req.height} px…`);
+  const rawBlob = base64ToBlob(raw.imageBase64, raw.mimeType);
+  const exactBlob = await resampleTextureBlob(rawBlob, req.width, req.height);
+
+  req.onStatus?.('Updating semantic metadata…');
+  const { metadata } = await resolveMetadataWithFallback({
+    rawText: raw.text,
+    textureBlob: exactBlob,
+    settings: req.settings,
+    hasServerApiKey: req.hasServerApiKey,
+  });
+
+  const generationParams: GenerationParams = {
+    width: req.width,
+    height: req.height,
+    seamless: req.seamless,
+    model: getActiveModelId(req.settings),
+  };
+
+  req.onStatus?.('Saving new version…');
+  const note =
+    req.supplementalRequest?.trim() ||
+    (req.mode === 'redo' ? 'Regenerated from reference surface' : 'Refined texture');
+
+  return addMaterialVersion({
+    materialId: req.material.id,
+    parentVersionId: req.baseVersion.id,
+    kind: req.mode,
+    note,
+    generationParams,
+    textureBlob: exactBlob,
+    metadataPatch: {
+      dominantHexes: metadata.dominantHexes,
+      primaryColor: metadata.primaryColor,
+      colorFamily: metadata.colorFamily,
+      finish: metadata.finish,
+      renderHints: metadata.renderHints,
+    },
+  });
+}
