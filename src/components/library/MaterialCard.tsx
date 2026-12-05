@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Copy, Grid3X3, Image as ImageIcon, Star, Trash2 } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { adjustmentsToPreviewCssFilter } from '../../lib/imageAdjustments';
 import { formatPhysicalScale } from '../../lib/units';
@@ -23,6 +24,7 @@ export function MaterialCard({
   onToggleFavorite,
   onDelete,
 }: MaterialCardProps) {
+  const { t } = useI18n();
   const [tilePeek, setTilePeek] = useState(false);
   const { material, activeVersion, versionCount, activeBlob, sourceImage } = summary;
 
@@ -44,7 +46,7 @@ export function MaterialCard({
           onSelect(material.id);
         }
       }}
-      className="group flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[#e6e6e3] bg-white transition-all hover:border-[#141414]"
+      className="group flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white transition-all hover:border-[#141414]"
     >
       {/* Swatch Thumbnail */}
       <div className="relative aspect-square w-full overflow-hidden bg-[#f4f4f2]">
@@ -68,8 +70,8 @@ export function MaterialCard({
             />
           )
         ) : (
-          <div className="flex h-full items-center justify-center text-[12px] text-[#8a8a84]">
-            No preview
+          <div className="flex h-full items-center justify-center text-[11.5px] text-[#8a8a84]">
+            {t.library.noPreview}
           </div>
         )}
 
@@ -77,7 +79,7 @@ export function MaterialCard({
         <div className="absolute top-2 left-2 flex items-center gap-1">
           {activeVersion.generationParams.seamless && (
             <span className="rounded-full bg-white/92 px-2 py-0.5 text-[10px] font-medium text-[#141414] shadow-xs backdrop-blur-xs">
-              Seamless
+              {t.generate.seamlessBadge}
             </span>
           )}
           {versionCount > 1 && (
@@ -95,7 +97,7 @@ export function MaterialCard({
           <button
             type="button"
             onClick={() => setTilePeek((v) => !v)}
-            title={tilePeek ? 'Show single swatch' : 'Peek 3×3 tiling'}
+            title={tilePeek ? t.library.tilePeekShowSingle : t.library.tilePeekShowTiled}
             className={`rounded-md p-1.5 shadow-xs backdrop-blur-xs transition-colors ${
               tilePeek
                 ? 'bg-[#141414] text-white'
@@ -108,7 +110,7 @@ export function MaterialCard({
           <button
             type="button"
             onClick={() => onToggleFavorite(material.id, !material.favorite)}
-            title={material.favorite ? 'Remove favorite' : 'Favorite material'}
+            title={material.favorite ? t.library.favoriteRemove : t.library.favoriteAdd}
             className="rounded-md bg-white/92 p-1.5 text-[#5c5c58] shadow-xs backdrop-blur-xs transition-colors hover:text-[#141414]"
           >
             <Star
@@ -121,7 +123,7 @@ export function MaterialCard({
           <button
             type="button"
             onClick={() => onDuplicate(material.id)}
-            title="Duplicate material in library (zero binary duplication)"
+            title={t.library.duplicateTooltip}
             className="rounded-md bg-white/92 p-1.5 text-[#5c5c58] shadow-xs backdrop-blur-xs transition-colors hover:text-[#141414]"
           >
             <Copy className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -130,14 +132,14 @@ export function MaterialCard({
           <button
             type="button"
             onClick={() => onDelete(material.id)}
-            title="Delete material"
+            title={t.library.deleteTooltip}
             className="rounded-md bg-white/92 p-1.5 text-[#5c5c58] shadow-xs backdrop-blur-xs transition-colors hover:text-red-600"
           >
             <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         </div>
 
-        {/* Always-visible favorite star if favorited */}
+        {/* Always-visible favorite star */}
         {material.favorite && (
           <span className="pointer-events-none absolute right-2 bottom-2 rounded-full bg-white/90 p-1 text-[#141414] shadow-xs group-hover:opacity-0">
             <Star className="h-3 w-3" fill="currentColor" strokeWidth={1.6} />
@@ -146,33 +148,31 @@ export function MaterialCard({
       </div>
 
       {/* Material Metadata Footer */}
-      <div className="flex flex-1 flex-col justify-between gap-2 p-3">
+      <div className="flex flex-1 flex-col justify-between gap-2 p-2.5">
         <div>
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="truncate text-[13.5px] font-medium text-[#141414]">{material.name}</h3>
+          <div className="flex items-start justify-between gap-1.5">
+            <h3 className="truncate text-[13px] font-medium text-[#141414]">{material.name}</h3>
             {!areAdjustmentsDefault(activeVersion.adjustments) && (
-              <span
-                className="shrink-0 rounded bg-[#f4f4f2] px-1.5 py-0.5 text-[9.5px] font-medium text-[#5c5c58]"
-                title="Has non-destructive color adjustments"
-              >
-                Toned
+              <span className="shrink-0 rounded bg-[#f4f4f2] px-1.5 py-0.5 text-[9.5px] font-medium text-[#5c5c58]">
+                {t.library.tonedBadge}
               </span>
             )}
           </div>
 
-          <div className="mt-1 flex items-center gap-1.5 text-[11.5px] text-[#5c5c58]">
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#5c5c58]">
             <span
               className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
               style={{ backgroundColor: primaryHex }}
               title={material.metadata.primaryColor}
             />
             <span className="truncate">
-              {material.metadata.category} · {material.metadata.finish}
+              {t.enums.categories[material.metadata.category]} ·{' '}
+              {t.enums.finishes[material.metadata.finish]}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center justify-between border-t border-[#f2f2ef] pt-2 text-[10.5px] text-[#8a8a84] tabular-nums">
+        <div className="flex items-center justify-between border-t border-[#f2f2ef] pt-1.5 text-[10.5px] text-[#8a8a84] tabular-nums">
           <span>
             {activeVersion.generationParams.width}×{activeVersion.generationParams.height} ·{' '}
             {formatPhysicalScale(
@@ -184,7 +184,7 @@ export function MaterialCard({
           {sourceImage && (
             <span
               className="inline-flex items-center gap-1 truncate"
-              title={`Original reference attached: ${sourceImage.label}`}
+              title={t.library.sourceAttachedTooltip(sourceImage.label)}
             >
               <ImageIcon className="h-3 w-3 shrink-0" strokeWidth={1.6} />
             </span>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { I18nProvider } from './i18n/I18nContext';
+import { I18nProvider, getMessages } from './i18n/I18nContext';
 import { Header, type ActiveTab } from './components/Header';
 import { SettingsDialog } from './components/SettingsDialog';
 import { GenerationPanel } from './components/create/GenerationPanel';
@@ -143,7 +143,7 @@ export function App() {
     if (!activeSource || !samplePoint) return;
     setIsGenerating(true);
     setGenerationError(null);
-    setStatusMessage('Preparing surface cues…');
+    setStatusMessage(getMessages(settings.language).status.preparingCues);
     try {
       const { material, version } = await generateNewMaterial({
         sourceImage: activeSource,
@@ -177,7 +177,7 @@ export function App() {
     if (!activeCreatedMaterial || !activeCreatedVersion) return;
     setIsGenerating(true);
     setGenerationError(null);
-    setStatusMessage('Preparing iteration…');
+    setStatusMessage(getMessages(settings.language).status.preparingIteration);
     try {
       const { material, version } = await iterateMaterialVersion({
         material: activeCreatedMaterial,

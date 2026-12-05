@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Box, Circle, Pause, Play, RotateCcw, Square } from 'lucide-react';
 import * as THREE from 'three';
+import { useI18n } from '../../i18n/I18nContext';
 
 type PreviewGeometry = 'cube' | 'sphere' | 'plane';
 type LightingPreset = 'daylight' | 'warm' | 'overcast';
@@ -69,6 +70,7 @@ export function CubePreview3D({
   renderTick,
   initialRoughness,
 }: CubePreview3DProps) {
+  const { t } = useI18n();
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [geometryKind, setGeometryKind] = useState<PreviewGeometry>('cube');
   const [uvRepeat, setUvRepeat] = useState(2);
@@ -376,8 +378,8 @@ export function CubePreview3D({
 
   if (webglError) {
     return (
-      <div className="flex h-full min-h-[420px] items-center justify-center bg-[#fafaf9] p-8 text-center text-[13px] text-[#5c5c58]">
-        {webglError}
+      <div className="flex h-full min-h-[380px] items-center justify-center bg-[#fafaf9] p-8 text-center text-[13px] text-[#5c5c58]">
+        {t.inspector.webglUnavailable}
       </div>
     );
   }
@@ -389,12 +391,12 @@ export function CubePreview3D({
         ref={mountRef}
         onDoubleClick={handleResetOrbit}
         className="relative min-h-0 flex-1 cursor-grab overflow-hidden active:cursor-grabbing"
-        title="Drag to orbit · Scroll to zoom · Double-click to reset view"
+        title={t.inspector.orbitHint}
       />
 
       {/* Top-Left Subtle Hint */}
-      <div className="pointer-events-none absolute top-3 left-3.5 rounded-full border border-[#e6e6e3] bg-white/85 px-2.5 py-1 text-[11px] text-[#5c5c58] backdrop-blur-xs">
-        Drag to orbit · Scroll to zoom
+      <div className="pointer-events-none absolute top-3 left-3.5 rounded-full border border-[#eaeae7] bg-white/85 px-2.5 py-1 text-[11px] text-[#5c5c58] backdrop-blur-xs">
+        {t.inspector.orbitHint}
       </div>
 
       {/* Top-Right Turntable & Reset */}
@@ -405,19 +407,18 @@ export function CubePreview3D({
           className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium backdrop-blur-xs transition-colors ${
             autoRotate
               ? 'border-[#141414] bg-[#141414] text-white'
-              : 'border-[#e6e6e3] bg-white/90 text-[#5c5c58] hover:text-[#141414]'
+              : 'border-[#eaeae7] bg-white/90 text-[#5c5c58] hover:text-[#141414]'
           }`}
-          title="Toggle turntable rotation"
         >
           {autoRotate ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-          Spin
+          {t.inspector.spinBtn}
         </button>
         <button
           type="button"
           onClick={handleResetOrbit}
-          className="rounded-md border border-[#e6e6e3] bg-white/90 p-1.5 text-[#5c5c58] backdrop-blur-xs hover:text-[#141414]"
-          title="Reset camera angle"
-          aria-label="Reset camera angle"
+          className="rounded-md border border-[#eaeae7] bg-white/90 p-1.5 text-[#5c5c58] backdrop-blur-xs hover:text-[#141414]"
+          title={t.inspector.resetCamera}
+          aria-label={t.inspector.resetCamera}
         >
           <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.6} />
         </button>
@@ -429,9 +430,9 @@ export function CubePreview3D({
         <div className="flex items-center gap-1">
           {(
             [
-              { id: 'cube', label: 'Cube', icon: Box },
-              { id: 'sphere', label: 'Sphere', icon: Circle },
-              { id: 'plane', label: 'Wall', icon: Square },
+              { id: 'cube', label: t.inspector.geomCube, icon: Box },
+              { id: 'sphere', label: t.inspector.geomSphere, icon: Circle },
+              { id: 'plane', label: t.inspector.geomWall, icon: Square },
             ] as const
           ).map(({ id, label, icon: Icon }) => (
             <button
@@ -452,7 +453,9 @@ export function CubePreview3D({
 
         {/* UV Repeat */}
         <div className="flex items-center gap-1">
-          <span className="mr-1 text-[11px] font-medium text-[#8a8a84]">Repeat</span>
+          <span className="mr-0.5 text-[11px] font-medium text-[#8a8a84]">
+            {t.inspector.repeatLabel}
+          </span>
           {[1, 2, 3, 4].map((r) => (
             <button
               key={r}
@@ -482,14 +485,20 @@ export function CubePreview3D({
                   : 'border-transparent text-[#5c5c58] hover:text-[#141414]'
               }`}
             >
-              {key === 'daylight' ? '5500K' : key === 'warm' ? '3000K' : 'Neutral'}
+              {key === 'daylight'
+                ? t.inspector.lightDaylight
+                : key === 'warm'
+                  ? t.inspector.lightWarm
+                  : t.inspector.lightNeutral}
             </button>
           ))}
         </div>
 
         {/* Roughness Preview Slider */}
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-medium text-[#8a8a84]">Roughness</span>
+          <span className="text-[11px] font-medium text-[#8a8a84]">
+            {t.inspector.roughnessLabel}
+          </span>
           <input
             type="range"
             min={0.08}
@@ -498,7 +507,7 @@ export function CubePreview3D({
             value={roughness}
             onChange={(e) => setRoughness(Number(e.target.value))}
             className="studio-slider w-16"
-            aria-label="Preview surface roughness"
+            aria-label={t.inspector.roughnessLabel}
           />
           <span className="w-6 text-right text-[11px] text-[#5c5c58] tabular-nums">
             {roughness.toFixed(2)}

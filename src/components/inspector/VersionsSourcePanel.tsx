@@ -1,11 +1,6 @@
 import { useEffect, useState } from 'react';
-import {
-  Copy,
-  Crosshair,
-  RefreshCw,
-  Trash2,
-  Wand2,
-} from 'lucide-react';
+import { Copy, Pipette, RefreshCw, Trash2, Wand2 } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { getImageBlob } from '../../lib/db';
 import { adjustmentsToPreviewCssFilter } from '../../lib/imageAdjustments';
@@ -14,7 +9,6 @@ import type {
   MaterialRecord,
   MaterialVersionRecord,
   SourceImageRecord,
-  VersionKind,
 } from '../../types/material';
 
 interface VersionsSourcePanelProps {
@@ -33,17 +27,9 @@ interface VersionsSourcePanelProps {
   onContinueInSurfacePicker: () => void;
 }
 
-const KIND_LABELS: Record<VersionKind, string> = {
-  initial: 'Initial',
-  redo: 'Redo',
-  refine: 'Refined',
-  adjust: 'Toned',
-  duplicate: 'Duplicated',
-};
-
-function formatTimestamp(ts: number): string {
+function formatTimestamp(ts: number, locale: 'en' | 'ko'): string {
   const date = new Date(ts);
-  return date.toLocaleString(undefined, {
+  return date.toLocaleString(locale === 'ko' ? 'ko-KR' : undefined, {
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
@@ -66,6 +52,7 @@ export function VersionsSourcePanel({
   onIterate,
   onContinueInSurfacePicker,
 }: VersionsSourcePanelProps) {
+  const { t, locale } = useI18n();
   const [supplemental, setSupplemental] = useState('');
   const [blobMap, setBlobMap] = useState<Map<string, ImageBlobRecord>>(new Map());
 
@@ -97,12 +84,12 @@ export function VersionsSourcePanel({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Attached Original Reference Photo */}
-      <div className="rounded-xl border border-[#e6e6e3] bg-[#fafaf9] p-3.5">
+      <div className="rounded-xl border border-[#eaeae7] bg-[#fafaf9] p-3">
         <div className="flex items-center justify-between">
-          <p className="text-[11px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-            Attached Reference Photo
+          <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
+            {t.versions.attachedPhoto}
           </p>
           {sourceImage && (
             <span className="text-[10.5px] text-[#8a8a84] tabular-nums">
@@ -112,12 +99,12 @@ export function VersionsSourcePanel({
         </div>
 
         {sourceImage && sourceThumbUrl ? (
-          <div className="mt-2.5 space-y-2.5">
-            <div className="relative overflow-hidden rounded-lg border border-[#e6e6e3] bg-white">
+          <div className="mt-2 space-y-2">
+            <div className="relative overflow-hidden rounded-lg border border-[#eaeae7] bg-white">
               <img
                 src={sourceThumbUrl}
                 alt={sourceImage.label}
-                className="max-h-40 w-full object-cover"
+                className="max-h-36 w-full object-cover"
               />
               {material.samplePoint && (
                 <div
@@ -140,68 +127,85 @@ export function VersionsSourcePanel({
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <p className="truncate text-[12px] font-medium text-[#141414]">{sourceImage.label}</p>
+              <p className="truncate text-[11.5px] font-medium text-[#141414]">
+                {sourceImage.label}
+              </p>
               <button
                 type="button"
                 onClick={onContinueInSurfacePicker}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#e6e6e3] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414]"
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#eaeae7] bg-white px-2 py-1 text-[11px] font-medium text-[#141414] transition-colors hover:border-[#141414]"
               >
-                <Crosshair className="h-3 w-3" strokeWidth={1.6} />
-                Open in Picker
+                <Pipette className="h-3 w-3" strokeWidth={1.6} />
+                {t.versions.openInPicker}
               </button>
             </div>
           </div>
         ) : (
-          <p className="mt-2 text-[12px] text-[#8a8a84]">No source photo attached.</p>
+          <p className="mt-1.5 text-[11.5px] text-[#8a8a84]">{t.versions.noSource}</p>
         )}
       </div>
 
       {/* Continue / Iterate Right from Inspector */}
-      <div className="space-y-2.5 rounded-xl border border-[#e6e6e3] bg-white p-3.5">
-        <p className="text-[11px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-          Iterate with Nano Banana
+      <div className="space-y-2 rounded-xl border border-[#eaeae7] bg-white p-3">
+        <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
+          {t.versions.iterateTitle}
         </p>
+
+        <div className="flex flex-wrap gap-1">
+          {t.generate.quickChips.slice(0, 3).map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              onClick={() =>
+                setSupplemental((prev) => (prev ? `${prev}. ${chip.prompt}` : chip.prompt))
+              }
+              className="rounded-full border border-[#eaeae7] bg-[#fafaf9] px-2 py-0.5 text-[10px] text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
+            >
+              + {chip.label}
+            </button>
+          ))}
+        </div>
 
         <form onSubmit={handleSubmitRefine} className="space-y-2">
           <input
             type="text"
             value={supplemental}
             onChange={(e) => setSupplemental(e.target.value)}
-            placeholder="Supplemental request (e.g. softer veining)…"
+            placeholder={t.versions.supplementalPlaceholder}
             disabled={isIterating}
-            className="w-full rounded-lg border border-[#e6e6e3] bg-[#fafaf9] px-3 py-1.5 text-[12.5px] text-[#141414] placeholder:text-[#8a8a84] focus:border-[#141414] focus:bg-white focus:outline-none"
+            className="w-full rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 text-[12px] text-[#141414] placeholder:text-[#8a8a84] focus:border-[#141414] focus:bg-white focus:outline-none"
           />
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-1.5">
             <button
               type="submit"
               disabled={!hasApiKey || isIterating || !supplemental.trim()}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#141414] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#e6e6e3] disabled:text-[#8a8a84]"
+              className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#141414] px-2.5 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#eaeae7] disabled:text-[#8a8a84]"
             >
-              <Wand2 className="h-3.5 w-3.5" strokeWidth={1.6} />
-              Refine v{activeVersion.versionNumber}
+              <Wand2 className="h-3 w-3" strokeWidth={1.6} />
+              {t.versions.refineBtn(activeVersion.versionNumber)}
             </button>
             <button
               type="button"
               disabled={!hasApiKey || isIterating || !sourceImage}
               onClick={() => onIterate({ mode: 'redo', supplementalRequest: '' })}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#e6e6e3] bg-white px-3 py-1.5 text-[12px] font-medium text-[#141414] hover:border-[#141414] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-[#141414] hover:border-[#141414] disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} />
-              Redo from Source
+              <RefreshCw className="h-3 w-3" strokeWidth={1.6} />
+              {t.versions.redoFromSource}
             </button>
           </div>
         </form>
 
         {isIterating && (
-          <div className="flex items-center gap-2 text-[12px] text-[#5c5c58]">
+          <div className="flex items-center gap-2 text-[11.5px] text-[#5c5c58]">
             <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#d4d4d0] border-t-[#141414]" />
-            <span>{iterationStatus || 'Generating next version…'}</span>
+            <span>{iterationStatus || t.inspector.generatingNext}</span>
           </div>
         )}
 
         {iterationError && (
-          <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11.5px] text-red-700">
+          <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700">
             {iterationError}
           </p>
         )}
@@ -210,13 +214,13 @@ export function VersionsSourcePanel({
       {/* Version History Timeline */}
       <div>
         <div className="flex items-center justify-between">
-          <p className="text-[11px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-            Version History ({versions.length})
+          <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
+            {t.versions.historyTitle(versions.length)}
           </p>
-          <span className="text-[11px] text-[#8a8a84]">Click to switch</span>
+          <span className="text-[10.5px] text-[#8a8a84]">{t.versions.clickToSwitch}</span>
         </div>
 
-        <div className="mt-2.5 space-y-2">
+        <div className="mt-2 space-y-1.5">
           {versions.map((ver) => {
             const isActive = ver.id === activeVersion.id;
             const blobRec = blobMap.get(ver.baseBlobId);
@@ -238,17 +242,17 @@ export function VersionsSourcePanel({
                     onSelectVersion(ver.id);
                   }
                 }}
-                className={`group flex items-start gap-3 rounded-xl border p-2.5 transition-colors ${
+                className={`group flex items-start gap-2.5 rounded-xl border p-2 transition-colors ${
                   isActive
                     ? 'border-[#141414] bg-[#fafaf9]'
-                    : 'cursor-pointer border-[#e6e6e3] bg-white hover:border-[#8a8a84]'
+                    : 'cursor-pointer border-[#eaeae7] bg-white hover:border-[#8a8a84]'
                 }`}
               >
-                <div className="h-11 w-11 shrink-0 overflow-hidden rounded-md border border-[#e6e6e3] bg-[#f4f4f2]">
+                <div className="h-10 w-10 shrink-0 overflow-hidden rounded-md border border-[#eaeae7] bg-[#f4f4f2]">
                   {thumbUrl && (
                     <img
                       src={thumbUrl}
-                      alt={`Version ${ver.versionNumber}`}
+                      alt={`v${ver.versionNumber}`}
                       style={{ filter: adjustmentsToPreviewCssFilter(ver.adjustments) }}
                       className="h-full w-full object-cover"
                     />
@@ -258,40 +262,40 @@ export function VersionsSourcePanel({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span
-                      className={`rounded px-1.5 py-0.25 text-[10.5px] font-medium tabular-nums ${
+                      className={`rounded px-1.5 py-0.25 text-[10px] font-medium tabular-nums ${
                         isActive ? 'bg-[#141414] text-white' : 'bg-[#efefec] text-[#141414]'
                       }`}
                     >
                       v{ver.versionNumber}
                     </span>
                     <span className="text-[11.5px] font-medium text-[#141414]">
-                      {KIND_LABELS[ver.kind]}
+                      {t.enums.versionKinds[ver.kind]}
                     </span>
-                    <span className="ml-auto text-[10.5px] text-[#8a8a84]">
-                      {formatTimestamp(ver.createdAt)}
+                    <span className="ml-auto text-[10px] text-[#8a8a84]">
+                      {formatTimestamp(ver.createdAt, locale)}
                     </span>
                   </div>
 
                   {ver.note && (
-                    <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-[#5c5c58]">
+                    <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[#5c5c58]">
                       {ver.note}
                     </p>
                   )}
 
-                  <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-[#8a8a84] tabular-nums">
+                  <div className="mt-1 flex items-center justify-between text-[10px] text-[#8a8a84] tabular-nums">
                     <span>
                       {ver.generationParams.width}×{ver.generationParams.height}
-                      {ver.generationParams.seamless ? ' · Seamless' : ''}
+                      {ver.generationParams.seamless ? ` · ${t.generate.seamlessBadge}` : ''}
                     </span>
 
                     <div
-                      className="flex items-center gap-1"
+                      className="flex items-center gap-0.5"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
                         type="button"
                         onClick={() => onDuplicateFromVersion(ver.id)}
-                        title={`Branch v${ver.versionNumber} into a separate library material (0 KB extra)`}
+                        title={t.versions.branchTooltip(ver.versionNumber)}
                         className="rounded p-1 text-[#8a8a84] hover:bg-[#efefec] hover:text-[#141414]"
                       >
                         <Copy className="h-3 w-3" strokeWidth={1.6} />
@@ -300,7 +304,7 @@ export function VersionsSourcePanel({
                         <button
                           type="button"
                           onClick={() => onDeleteVersion(ver.id)}
-                          title={`Delete v${ver.versionNumber}`}
+                          title={t.versions.deleteTooltip(ver.versionNumber)}
                           className="rounded p-1 text-[#8a8a84] hover:bg-red-50 hover:text-red-600"
                         >
                           <Trash2 className="h-3 w-3" strokeWidth={1.6} />

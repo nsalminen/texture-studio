@@ -1,4 +1,5 @@
 import { FolderKanban, Grid3X3, Search, Star, X } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 import {
   COLOR_FAMILIES,
   COLOR_FAMILY_SWATCHES,
@@ -37,6 +38,7 @@ interface LibraryFilterBarProps {
 }
 
 export function LibraryFilterBar({ filters, onChange, allItems }: LibraryFilterBarProps) {
+  const { t } = useI18n();
   const categoryCounts = new Map<MaterialCategory, number>();
   const colorCounts = new Map<ColorFamily, number>();
 
@@ -66,27 +68,27 @@ export function LibraryFilterBar({ filters, onChange, allItems }: LibraryFilterB
     filters.favoritesOnly;
 
   return (
-    <div className="space-y-3 rounded-xl border border-[#e6e6e3] bg-white p-3.5">
+    <div className="space-y-2.5 rounded-xl border border-[#eaeae7] bg-white p-3">
       {/* Row 1: Search & Mode Toggles */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative min-w-[220px] flex-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[200px] flex-1">
           <Search
-            className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#8a8a84]"
+            className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#8a8a84]"
             strokeWidth={1.6}
           />
           <input
             type="text"
             value={filters.query}
             onChange={(e) => onChange({ ...filters, query: e.target.value })}
-            placeholder="Search materials, colors, finishes, semantic tags…"
-            className="w-full rounded-lg border border-[#e6e6e3] bg-[#fafaf9] py-1.5 pr-8 pl-8.5 text-[13px] text-[#141414] placeholder:text-[#8a8a84] focus:border-[#141414] focus:bg-white focus:outline-none"
+            placeholder={t.library.searchPlaceholder}
+            className="w-full rounded-lg border border-[#eaeae7] bg-[#fafaf9] py-1.5 pr-8 pl-8 text-[12.5px] text-[#141414] placeholder:text-[#8a8a84] focus:border-[#141414] focus:bg-white focus:outline-none"
           />
           {filters.query && (
             <button
               type="button"
               onClick={() => onChange({ ...filters, query: '' })}
-              className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-[#8a8a84] hover:text-[#141414]"
-              aria-label="Clear search"
+              className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-[#8a8a84] hover:text-[#141414]"
+              aria-label={t.library.clearSearch}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -97,23 +99,23 @@ export function LibraryFilterBar({ filters, onChange, allItems }: LibraryFilterB
           <button
             type="button"
             onClick={() => onChange({ ...filters, seamlessOnly: !filters.seamlessOnly })}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
               filters.seamlessOnly
                 ? 'border-[#141414] bg-[#141414] text-white'
-                : 'border-[#e6e6e3] bg-white text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
+                : 'border-[#eaeae7] bg-white text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
             }`}
           >
             <Grid3X3 className="h-3.5 w-3.5" strokeWidth={1.6} />
-            Seamless
+            {t.library.seamlessOnly}
           </button>
 
           <button
             type="button"
             onClick={() => onChange({ ...filters, favoritesOnly: !filters.favoritesOnly })}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
               filters.favoritesOnly
                 ? 'border-[#141414] bg-[#141414] text-white'
-                : 'border-[#e6e6e3] bg-white text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
+                : 'border-[#eaeae7] bg-white text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
             }`}
           >
             <Star
@@ -121,35 +123,35 @@ export function LibraryFilterBar({ filters, onChange, allItems }: LibraryFilterB
               strokeWidth={1.6}
               fill={filters.favoritesOnly ? 'currentColor' : 'none'}
             />
-            Favorites
+            {t.library.favoritesOnly}
           </button>
 
           <button
             type="button"
             onClick={() => onChange({ ...filters, groupBySource: !filters.groupBySource })}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
               filters.groupBySource
                 ? 'border-[#141414] bg-[#141414] text-white'
-                : 'border-[#e6e6e3] bg-white text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
+                : 'border-[#eaeae7] bg-white text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
             }`}
-            title="Group extracted materials by their shared original reference photo"
+            title={t.library.bySourceTooltip}
           >
             <FolderKanban className="h-3.5 w-3.5" strokeWidth={1.6} />
-            By Source Photo
+            {t.library.bySourcePhoto}
           </button>
 
           <select
-            aria-label="Sort materials"
+            aria-label={t.library.sortLabel}
             value={filters.sortBy}
             onChange={(e) =>
               onChange({ ...filters, sortBy: e.target.value as LibrarySortOption })
             }
-            className="rounded-lg border border-[#e6e6e3] bg-[#fafaf9] px-2.5 py-1.5 text-[12px] font-medium text-[#141414] focus:border-[#141414] focus:bg-white focus:outline-none"
+            className="rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1 text-[12px] font-medium text-[#141414] focus:border-[#141414] focus:bg-white focus:outline-none"
           >
-            <option value="updated">Recently Updated</option>
-            <option value="created">Newest Created</option>
-            <option value="name">Name (A–Z)</option>
-            <option value="category">Material Category</option>
+            <option value="updated">{t.library.sortUpdated}</option>
+            <option value="created">{t.library.sortCreated}</option>
+            <option value="name">{t.library.sortName}</option>
+            <option value="category">{t.library.sortCategory}</option>
           </select>
 
           {hasActiveFilters && (
@@ -162,9 +164,9 @@ export function LibraryFilterBar({ filters, onChange, allItems }: LibraryFilterB
                   sortBy: filters.sortBy,
                 })
               }
-              className="rounded-lg px-2 py-1.5 text-[12px] font-medium text-[#5c5c58] underline decoration-[#d4d4d0] underline-offset-2 hover:text-[#141414]"
+              className="rounded-lg px-2 py-1 text-[12px] font-medium text-[#5c5c58] underline decoration-[#d4d4d0] underline-offset-2 hover:text-[#141414]"
             >
-              Reset
+              {t.library.resetFilters}
             </button>
           )}
         </div>
@@ -172,22 +174,22 @@ export function LibraryFilterBar({ filters, onChange, allItems }: LibraryFilterB
 
       {/* Row 2: Semantic Material Category & Color Family Chips */}
       {(activeCategories.length > 0 || activeColors.length > 0) && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#f0f0ed] pt-2.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#f2f2ef] pt-2">
           {activeCategories.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
-              <span className="mr-1 text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-                Material
+              <span className="mr-1 text-[10px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
+                {t.library.materialLabel}
               </span>
               <button
                 type="button"
                 onClick={() => onChange({ ...filters, category: 'ALL' })}
-                className={`rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
+                className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
                   filters.category === 'ALL'
                     ? 'bg-[#141414] text-white'
                     : 'bg-[#f4f4f2] text-[#5c5c58] hover:text-[#141414]'
                 }`}
               >
-                All
+                {t.library.all}
               </button>
               {activeCategories.map((cat) => (
                 <button
@@ -199,14 +201,14 @@ export function LibraryFilterBar({ filters, onChange, allItems }: LibraryFilterB
                       category: filters.category === cat ? 'ALL' : cat,
                     })
                   }
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
                     filters.category === cat
                       ? 'bg-[#141414] text-white'
                       : 'bg-[#f4f4f2] text-[#5c5c58] hover:text-[#141414]'
                   }`}
                 >
-                  <span>{cat}</span>
-                  <span className="text-[10.5px] opacity-65 tabular-nums">
+                  <span>{t.enums.categories[cat]}</span>
+                  <span className="text-[10px] opacity-65 tabular-nums">
                     {categoryCounts.get(cat) ?? 0}
                   </span>
                 </button>
@@ -216,8 +218,8 @@ export function LibraryFilterBar({ filters, onChange, allItems }: LibraryFilterB
 
           {activeColors.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
-              <span className="mr-1 text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-                Color
+              <span className="mr-1 text-[10px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
+                {t.library.colorLabel}
               </span>
               {activeColors.map((cf) => {
                 const active = filters.colorFamily === cf;
@@ -231,17 +233,17 @@ export function LibraryFilterBar({ filters, onChange, allItems }: LibraryFilterB
                         colorFamily: active ? 'ALL' : cf,
                       })
                     }
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
                       active
                         ? 'border-[#141414] bg-[#141414] text-white'
-                        : 'border-[#e6e6e3] bg-white text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]'
+                        : 'border-[#eaeae7] bg-white text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]'
                     }`}
                   >
                     <span
                       className="h-2.5 w-2.5 rounded-full border border-black/15"
                       style={{ background: COLOR_FAMILY_SWATCHES[cf] }}
                     />
-                    <span>{cf}</span>
+                    <span>{t.enums.colorFamilies[cf]}</span>
                   </button>
                 );
               })}

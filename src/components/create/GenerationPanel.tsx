@@ -9,6 +9,7 @@ import {
   Square,
   Wand2,
 } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { getImageBlob } from '../../lib/db';
 import { formatPhysicalScale } from '../../lib/units';
@@ -21,13 +22,6 @@ import type {
 import type { StudioSettings } from '../../types/settings';
 
 const RESOLUTION_PRESETS = [512, 1000, 1024, 2048, 4096];
-
-const QUICK_REFINEMENTS = [
-  'Warmer undertone',
-  'Softer contrast',
-  'Finer grain / weave',
-  'Fix tiling seams',
-];
 
 interface GenerationPanelProps {
   samplePoint: SamplePoint | null;
@@ -71,6 +65,7 @@ export function GenerationPanel({
   onOpenInspector,
   onOpenSettings,
 }: GenerationPanelProps) {
+  const { t } = useI18n();
   const [width, setWidth] = useState(settings.defaultSize);
   const [height, setHeight] = useState(settings.defaultSize);
   const [customDims, setCustomDims] = useState(false);
@@ -137,49 +132,46 @@ export function GenerationPanel({
   };
 
   return (
-    <aside className="flex h-full flex-col overflow-y-auto rounded-xl border border-[#e6e6e3] bg-white">
-      <div className="border-b border-[#e6e6e3] px-5 py-3.5">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-[10.5px] font-medium tracking-[0.08em] text-[#8a8a84] uppercase">
-              Diffuse / Albedo Map
+    <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white">
+      <div className="shrink-0 border-b border-[#eaeae7] px-4 py-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[10px] font-medium tracking-[0.08em] text-[#8a8a84] uppercase">
+              {t.generate.eyebrow}
             </p>
-            <h2 className="mt-0.5 text-[15px] font-medium text-[#141414]">
-              {activeMaterial ? activeMaterial.name : 'Texture Specification'}
+            <h2 className="mt-0.5 truncate text-[14.5px] font-medium text-[#141414]">
+              {activeMaterial ? activeMaterial.name : t.generate.defaultTitle}
             </h2>
           </div>
           {activeMaterial && (
             <button
               type="button"
               onClick={onResetToNewSample}
-              className="inline-flex items-center gap-1 rounded-md border border-[#e6e6e3] px-2.5 py-1 text-[11.5px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
-              title="Extract another distinct material from this same reference photo"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#eaeae7] px-2 py-1 text-[11px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
+              title={t.generate.newSurfaceTitle}
             >
-              <Plus className="h-3.5 w-3.5" strokeWidth={1.6} />
-              New Surface
+              <Plus className="h-3 w-3" strokeWidth={1.6} />
+              {t.generate.newSurface}
             </button>
           )}
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col gap-5 p-5">
+      <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
         {/* Missing API Key Banner */}
         {!hasApiKey && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3.5">
-            <p className="text-[12.5px] font-medium text-amber-900">
-              Connect Gemini API to generate textures
-            </p>
-            <p className="mt-0.5 text-[11.5px] leading-relaxed text-amber-800/90">
-              Add your API key in Settings or set <code className="font-mono">GEMINI_API_KEY</code>{' '}
-              in <code className="font-mono">.env.local</code>.
+          <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3">
+            <p className="text-[12px] font-medium text-amber-900">{t.generate.missingKeyTitle}</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-amber-800/90">
+              {t.generate.missingKeyBody}
             </p>
             <button
               type="button"
               onClick={onOpenSettings}
-              className="mt-2.5 inline-flex items-center gap-1.5 rounded-md bg-[#141414] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#2a2a28]"
+              className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-[#141414] px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-[#2a2a28]"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.6} />
-              Open Settings
+              <SlidersHorizontal className="h-3 w-3" strokeWidth={1.6} />
+              {t.generate.openSettings}
             </button>
           </div>
         )}
@@ -187,18 +179,18 @@ export function GenerationPanel({
         {/* Resolution Selector */}
         <div>
           <div className="flex items-center justify-between">
-            <label className="text-[12px] font-medium text-[#141414]">Texture Size (px)</label>
+            <label className="text-[11.5px] font-medium text-[#141414]">{t.generate.sizeLabel}</label>
             <button
               type="button"
               onClick={() => setCustomDims((c) => !c)}
-              className="text-[11.5px] font-medium text-[#5c5c58] underline decoration-[#d4d4d0] underline-offset-2 hover:text-[#141414]"
+              className="text-[11px] font-medium text-[#5c5c58] underline decoration-[#d4d4d0] underline-offset-2 hover:text-[#141414]"
             >
-              {customDims ? 'Use presets' : 'Custom size'}
+              {customDims ? t.generate.usePresets : t.generate.customSize}
             </button>
           </div>
 
           {!customDims ? (
-            <div className="mt-2 grid grid-cols-5 gap-1.5">
+            <div className="mt-1.5 grid grid-cols-5 gap-1">
               {RESOLUTION_PRESETS.map((sz) => {
                 const selected = width === sz && height === sz;
                 return (
@@ -206,10 +198,10 @@ export function GenerationPanel({
                     key={sz}
                     type="button"
                     onClick={() => handleSelectPreset(sz)}
-                    className={`rounded-lg border py-1.5 text-[12px] font-medium tabular-nums transition-colors ${
+                    className={`rounded-lg border py-1.5 text-[11.5px] font-medium tabular-nums transition-colors ${
                       selected
                         ? 'border-[#141414] bg-[#141414] text-white'
-                        : 'border-[#e6e6e3] bg-[#fafaf9] text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
+                        : 'border-[#eaeae7] bg-[#fafaf9] text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
                     }`}
                   >
                     {sz}
@@ -218,8 +210,8 @@ export function GenerationPanel({
               })}
             </div>
           ) : (
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <div className="flex items-center rounded-lg border border-[#e6e6e3] bg-[#fafaf9] px-2.5 py-1.5 focus-within:border-[#141414] focus-within:bg-white">
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <div className="flex items-center rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 focus-within:border-[#141414] focus-within:bg-white">
                 <span className="text-[11px] font-medium text-[#8a8a84]">W</span>
                 <input
                   type="number"
@@ -227,11 +219,11 @@ export function GenerationPanel({
                   max={4096}
                   value={width}
                   onChange={(e) => setWidth(Number(e.target.value))}
-                  className="w-full bg-transparent text-right text-[13px] font-medium text-[#141414] tabular-nums focus:outline-none"
+                  className="w-full bg-transparent text-right text-[12.5px] font-medium text-[#141414] tabular-nums focus:outline-none"
                 />
-                <span className="ml-1 text-[11px] text-[#8a8a84]">px</span>
+                <span className="ml-1 text-[10.5px] text-[#8a8a84]">px</span>
               </div>
-              <div className="flex items-center rounded-lg border border-[#e6e6e3] bg-[#fafaf9] px-2.5 py-1.5 focus-within:border-[#141414] focus-within:bg-white">
+              <div className="flex items-center rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 focus-within:border-[#141414] focus-within:bg-white">
                 <span className="text-[11px] font-medium text-[#8a8a84]">H</span>
                 <input
                   type="number"
@@ -239,21 +231,19 @@ export function GenerationPanel({
                   max={4096}
                   value={height}
                   onChange={(e) => setHeight(Number(e.target.value))}
-                  className="w-full bg-transparent text-right text-[13px] font-medium text-[#141414] tabular-nums focus:outline-none"
+                  className="w-full bg-transparent text-right text-[12.5px] font-medium text-[#141414] tabular-nums focus:outline-none"
                 />
-                <span className="ml-1 text-[11px] text-[#8a8a84]">px</span>
+                <span className="ml-1 text-[10.5px] text-[#8a8a84]">px</span>
               </div>
             </div>
           )}
         </div>
 
         {/* Seamless Toggle */}
-        <div className="flex items-center justify-between rounded-lg border border-[#e6e6e3] bg-[#fafaf9] px-3.5 py-2.5">
+        <div className="flex items-center justify-between rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-3 py-2">
           <div>
-            <p className="text-[12.5px] font-medium text-[#141414]">Seamless Tileable Map</p>
-            <p className="text-[11px] text-[#8a8a84]">
-              Continuous edge-to-edge repeat for SketchUp / V-Ray
-            </p>
+            <p className="text-[12px] font-medium text-[#141414]">{t.generate.seamlessTitle}</p>
+            <p className="text-[10.5px] text-[#8a8a84]">{t.generate.seamlessDesc}</p>
           </div>
           <button
             type="button"
@@ -272,40 +262,39 @@ export function GenerationPanel({
           </button>
         </div>
 
-        {/* Initial Generate Form (shown when no material generated yet for current click) */}
+        {/* Initial Generate Form */}
         {!activeMaterial && (
           <form onSubmit={handleSubmitInitial} className="space-y-3">
             <div>
-              <label htmlFor="initial-note" className="text-[12px] font-medium text-[#141414]">
-                Material Direction <span className="font-normal text-[#8a8a84]">(optional)</span>
+              <label htmlFor="initial-note" className="text-[11.5px] font-medium text-[#141414]">
+                {t.generate.directionLabel}{' '}
+                <span className="font-normal text-[#8a8a84]">({t.generate.optional})</span>
               </label>
               <textarea
                 id="initial-note"
                 rows={2}
                 value={initialNote}
                 onChange={(e) => setInitialNote(e.target.value)}
-                placeholder="e.g. Match the unlit matte oak tone, keep plank joints subtle…"
-                className="mt-1.5 w-full resize-none rounded-lg border border-[#e6e6e3] bg-[#fafaf9] px-3 py-2 text-[12.5px] text-[#141414] placeholder:text-[#8a8a84] focus:border-[#141414] focus:bg-white focus:outline-none"
+                placeholder={t.generate.directionPlaceholder}
+                className="mt-1.5 w-full resize-none rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-3 py-2 text-[12px] text-[#141414] placeholder:text-[#8a8a84] focus:border-[#141414] focus:bg-white focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
               disabled={!samplePoint || isGenerating || !hasApiKey}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#141414] px-4 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#d4d4d0] disabled:text-[#8a8a84]"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#141414] px-3.5 py-2.5 text-[12.5px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#e6e6e3] disabled:text-[#8a8a84]"
             >
               {isGenerating ? (
                 <>
                   <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-                  <span>{statusMessage || 'Generating texture…'}</span>
+                  <span>{statusMessage || t.generate.generatingFallback}</span>
                 </>
               ) : (
                 <>
-                  <Sparkles className="h-4 w-4" strokeWidth={1.6} />
+                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />
                   <span>
-                    {samplePoint
-                      ? `Generate ${width}×${height} Diffuse Map`
-                      : 'Click a surface on the photo first'}
+                    {samplePoint ? t.generate.generateCta(width, height) : t.generate.clickFirstCta}
                   </span>
                 </>
               )}
@@ -317,7 +306,7 @@ export function GenerationPanel({
         {errorMessage && (
           <div
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-red-700"
+            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] leading-relaxed text-red-700"
           >
             {errorMessage}
           </div>
@@ -325,25 +314,24 @@ export function GenerationPanel({
 
         {/* Live Result & Iteration Controls */}
         {activeMaterial && activeVersion && (
-          <div className="space-y-4 border-t border-[#e6e6e3] pt-4">
-            {/* Result Swatch + Single/Tile Toggle */}
-            <div className="overflow-hidden rounded-xl border border-[#e6e6e3] bg-[#fafaf9]">
-              <div className="flex items-center justify-between border-b border-[#e6e6e3] bg-white px-3 py-2">
-                <div className="flex items-center gap-2">
-                  <span className="rounded bg-[#141414] px-1.5 py-0.5 text-[10.5px] font-medium text-white tabular-nums">
+          <div className="space-y-3.5 border-t border-[#eaeae7] pt-3.5">
+            <div className="overflow-hidden rounded-xl border border-[#eaeae7] bg-[#fafaf9]">
+              <div className="flex items-center justify-between border-b border-[#eaeae7] bg-white px-2.5 py-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded bg-[#141414] px-1.5 py-0.5 text-[10px] font-medium text-white tabular-nums">
                     v{activeVersion.versionNumber}
                   </span>
-                  <span className="text-[11.5px] text-[#5c5c58] tabular-nums">
+                  <span className="text-[11px] text-[#5c5c58] tabular-nums">
                     {activeVersion.generationParams.width}×{activeVersion.generationParams.height}
                   </span>
                   {activeVersion.generationParams.seamless && (
-                    <span className="rounded-full bg-[#f4f4f2] px-2 py-0.5 text-[10.5px] font-medium text-[#5c5c58]">
-                      Seamless
+                    <span className="rounded-full bg-[#f4f4f2] px-1.5 py-0.5 text-[10px] font-medium text-[#5c5c58]">
+                      {t.generate.seamlessBadge}
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center rounded-md border border-[#e6e6e3] bg-[#fafaf9] p-0.5">
+                <div className="flex items-center rounded-md border border-[#eaeae7] bg-[#f7f7f5] p-0.5">
                   <button
                     type="button"
                     onClick={() => setPreviewMode('single')}
@@ -352,9 +340,9 @@ export function GenerationPanel({
                         ? 'bg-white text-[#141414] shadow-2xs'
                         : 'text-[#8a8a84] hover:text-[#141414]'
                     }`}
-                    title="Single Swatch"
+                    title={t.generate.singleSwatchTitle}
                   >
-                    <Square className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    <Square className="h-3 w-3" strokeWidth={1.6} />
                   </button>
                   <button
                     type="button"
@@ -364,9 +352,9 @@ export function GenerationPanel({
                         ? 'bg-white text-[#141414] shadow-2xs'
                         : 'text-[#8a8a84] hover:text-[#141414]'
                     }`}
-                    title="3×3 Tile Preview"
+                    title={t.generate.tilePreviewTitle}
                   >
-                    <Grid3X3 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    <Grid3X3 className="h-3 w-3" strokeWidth={1.6} />
                   </button>
                 </div>
               </div>
@@ -390,16 +378,16 @@ export function GenerationPanel({
                     />
                   )
                 ) : (
-                  <div className="flex h-full items-center justify-center text-[12px] text-[#8a8a84]">
-                    Loading swatch…
+                  <div className="flex h-full items-center justify-center text-[11.5px] text-[#8a8a84]">
+                    {t.generate.loadingSwatch}
                   </div>
                 )}
 
                 {isGenerating && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/85 backdrop-blur-[2px]">
                     <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#d4d4d0] border-t-[#141414]" />
-                    <p className="mt-2.5 text-[12px] font-medium text-[#141414]">
-                      {statusMessage || 'Updating texture…'}
+                    <p className="mt-2 text-[11.5px] font-medium text-[#141414]">
+                      {statusMessage || t.generate.updatingTexture}
                     </p>
                   </div>
                 )}
@@ -407,22 +395,22 @@ export function GenerationPanel({
             </div>
 
             {/* Auto Semantic Tags & Physical Scale Summary */}
-            <div className="space-y-2 rounded-lg border border-[#e6e6e3] bg-[#fafaf9] p-3">
+            <div className="space-y-2 rounded-lg border border-[#eaeae7] bg-[#fafaf9] p-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   {activeMaterial.metadata.dominantHexes.slice(0, 4).map((hex) => (
                     <span
                       key={hex}
                       title={hex}
-                      className="h-3.5 w-3.5 rounded-full border border-black/10"
+                      className="h-3 w-3 rounded-full border border-black/10"
                       style={{ backgroundColor: hex }}
                     />
                   ))}
-                  <span className="ml-1 text-[12px] font-medium text-[#141414]">
+                  <span className="ml-0.5 text-[11.5px] font-medium text-[#141414]">
                     {activeMaterial.metadata.primaryColor}
                   </span>
                 </div>
-                <span className="text-[11px] text-[#8a8a84] tabular-nums">
+                <span className="text-[10.5px] text-[#8a8a84] tabular-nums">
                   {formatPhysicalScale(
                     activeMaterial.metadata.physicalScale.widthCm,
                     activeMaterial.metadata.physicalScale.heightCm,
@@ -431,17 +419,17 @@ export function GenerationPanel({
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                <span className="rounded-md border border-[#e6e6e3] bg-white px-2 py-0.5 text-[11px] font-medium text-[#141414]">
-                  {activeMaterial.metadata.category}
+              <div className="flex flex-wrap gap-1">
+                <span className="rounded-md border border-[#eaeae7] bg-white px-2 py-0.5 text-[10.5px] font-medium text-[#141414]">
+                  {t.enums.categories[activeMaterial.metadata.category]}
                 </span>
-                <span className="rounded-md border border-[#e6e6e3] bg-white px-2 py-0.5 text-[11px] text-[#5c5c58]">
-                  {activeMaterial.metadata.finish}
+                <span className="rounded-md border border-[#eaeae7] bg-white px-2 py-0.5 text-[10.5px] text-[#5c5c58]">
+                  {t.enums.finishes[activeMaterial.metadata.finish]}
                 </span>
-                {activeMaterial.metadata.tags.slice(0, 4).map((tag) => (
+                {activeMaterial.metadata.tags.slice(0, 3).map((tag) => (
                   <span
                     key={tag}
-                    className="rounded-md bg-[#efefec] px-2 py-0.5 text-[10.5px] text-[#5c5c58]"
+                    className="rounded-md bg-[#efefec] px-1.5 py-0.5 text-[10px] text-[#5c5c58]"
                   >
                     #{tag}
                   </span>
@@ -463,54 +451,61 @@ export function GenerationPanel({
                     supplementalRequest: '',
                   })
                 }
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#e6e6e3] bg-white px-3 py-2 text-[12.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9] disabled:opacity-45"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9] disabled:opacity-45"
               >
                 <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} />
-                Redo Variation
+                {t.generate.redoVariation}
               </button>
               <button
                 type="button"
                 onClick={() => onOpenInspector(activeMaterial.id)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#141414] px-3 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[#2a2a28]"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#141414] px-2.5 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#2a2a28]"
               >
-                <span>Inspect &amp; 3D</span>
+                <span>{t.generate.inspectAnd3d}</span>
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
               </button>
             </div>
 
-            {/* Supplemental Request Box */}
+            {/* Supplemental Request Box with De-lighting Quick Chips */}
             <form
               onSubmit={handleSubmitSupplemental}
-              className="space-y-2.5 border-t border-[#e6e6e3] pt-3.5"
+              className="space-y-2 border-t border-[#eaeae7] pt-3"
             >
               <div className="flex items-center justify-between">
-                <label htmlFor="supplemental-note" className="text-[12px] font-medium text-[#141414]">
-                  Supplemental Request
+                <label
+                  htmlFor="supplemental-note"
+                  className="text-[11.5px] font-medium text-[#141414]"
+                >
+                  {t.generate.supplementalLabel}
                 </label>
                 <button
                   type="button"
                   onClick={() => setRefineFromCurrent((v) => !v)}
-                  className="text-[11px] text-[#5c5c58] hover:text-[#141414]"
-                  title="Switch between refining the current result or regenerating fresh from the source photo"
+                  className="text-[10.5px] text-[#5c5c58] hover:text-[#141414]"
+                  title={t.generate.modeTitle}
                 >
-                  Mode:{' '}
+                  {t.generate.modePrefix}:{' '}
                   <span className="font-medium text-[#141414]">
-                    {refineFromCurrent ? 'Refine v' + activeVersion.versionNumber : 'Fresh from source'}
+                    {refineFromCurrent
+                      ? t.generate.modeRefine(activeVersion.versionNumber)
+                      : t.generate.modeFresh}
                   </span>
                 </button>
               </div>
 
               <div className="flex flex-wrap gap-1">
-                {QUICK_REFINEMENTS.map((chip) => (
+                {t.generate.quickChips.map((chip) => (
                   <button
-                    key={chip}
+                    key={chip.label}
                     type="button"
                     onClick={() =>
-                      setSupplementalNote((prev) => (prev ? `${prev}, ${chip.toLowerCase()}` : chip))
+                      setSupplementalNote((prev) =>
+                        prev ? `${prev}. ${chip.prompt}` : chip.prompt
+                      )
                     }
-                    className="rounded-full border border-[#e6e6e3] bg-[#fafaf9] px-2 py-0.5 text-[11px] text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
+                    className="rounded-full border border-[#eaeae7] bg-[#fafaf9] px-2 py-0.5 text-[10.5px] text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
                   >
-                    + {chip}
+                    + {chip.label}
                   </button>
                 ))}
               </div>
@@ -521,16 +516,16 @@ export function GenerationPanel({
                   type="text"
                   value={supplementalNote}
                   onChange={(e) => setSupplementalNote(e.target.value)}
-                  placeholder="Describe adjustment (e.g. narrower oak planks)…"
-                  className="min-w-0 flex-1 rounded-lg border border-[#e6e6e3] bg-[#fafaf9] px-3 py-2 text-[12.5px] text-[#141414] placeholder:text-[#8a8a84] focus:border-[#141414] focus:bg-white focus:outline-none"
+                  placeholder={t.generate.supplementalPlaceholder}
+                  className="min-w-0 flex-1 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 text-[12px] text-[#141414] placeholder:text-[#8a8a84] focus:border-[#141414] focus:bg-white focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={isGenerating || !supplementalNote.trim() || !hasApiKey}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#141414] bg-white px-3 py-2 text-[12.5px] font-medium text-[#141414] transition-colors hover:bg-[#141414] hover:text-white disabled:cursor-not-allowed disabled:border-[#e6e6e3] disabled:text-[#8a8a84]"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#141414] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:bg-[#141414] hover:text-white disabled:cursor-not-allowed disabled:border-[#eaeae7] disabled:text-[#8a8a84]"
                 >
-                  <Wand2 className="h-3.5 w-3.5" strokeWidth={1.6} />
-                  Apply
+                  <Wand2 className="h-3 w-3" strokeWidth={1.6} />
+                  {t.generate.apply}
                 </button>
               </div>
             </form>

@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { HardDrive, PlusSquare, Upload } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
+import type { Messages } from '../../i18n/types';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { formatBytes } from '../../lib/hash';
 import type { MaterialSummary, StorageStats } from '../../types/material';
@@ -24,7 +26,7 @@ interface LibraryViewProps {
   onOpenSourceInCreate?: (sourceImageId: string) => void;
 }
 
-function matchesSearch(item: MaterialSummary, query: string): boolean {
+function matchesSearch(item: MaterialSummary, query: string, t: Messages): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   const { material, activeVersion } = item;
@@ -32,10 +34,13 @@ function matchesSearch(item: MaterialSummary, query: string): boolean {
   const haystack = [
     material.name,
     m.category,
+    t.enums.categories[m.category],
     m.subMaterial,
     m.primaryColor,
     m.colorFamily,
+    t.enums.colorFamilies[m.colorFamily],
     m.finish,
+    t.enums.finishes[m.finish],
     m.pattern,
     m.description,
     activeVersion.note,
@@ -59,6 +64,7 @@ export function LibraryView({
   onGoToCreate,
   onOpenSourceInCreate,
 }: LibraryViewProps) {
+  const { t } = useI18n();
   const [filters, setFilters] = useState<LibraryFilters>(DEFAULT_LIBRARY_FILTERS);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -80,7 +86,7 @@ export function LibraryView({
       if (filters.favoritesOnly && !item.material.favorite) {
         return false;
       }
-      return matchesSearch(item, filters.query);
+      return matchesSearch(item, filters.query, t);
     });
 
     return [...subset].sort((a, b) => {
@@ -99,13 +105,18 @@ export function LibraryView({
           return b.material.updatedAt - a.material.updatedAt;
       }
     });
-  }, [items, filters]);
+  }, [items, filters, t]);
 
   const groupedBySource = useMemo(() => {
     if (!filters.groupBySource) return null;
     const groups = new Map<
       string,
-      { key: string; label: string; sourceImage: MaterialSummary['sourceImage']; items: MaterialSummary[] }
+      {
+        key: string;
+        label: string;
+        sourceImage: MaterialSummary['sourceImage'];
+        items: MaterialSummary[];
+      }
     >();
     for (const item of filtered) {
       const key = item.sourceImage?.id ?? '__unattached__';
@@ -115,14 +126,14 @@ export function LibraryView({
       } else {
         groups.set(key, {
           key,
-          label: item.sourceImage ? item.sourceImage.label : 'Standalone Materials',
+          label: item.sourceImage ? item.sourceImage.label : t.library.standaloneGroup,
           sourceImage: item.sourceImage,
           items: [item],
         });
       }
     }
     return Array.from(groups.values());
-  }, [filtered, filters.groupBySource]);
+  }, [filtered, filters.groupBySource, t.library.standaloneGroup]);
 
   const pendingDeleteItem = pendingDeleteId
     ? items.find((i) => i.material.id === pendingDeleteId) ?? null
@@ -130,33 +141,32 @@ export function LibraryView({
 
   if (items.length === 0) {
     return (
-      <section className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-[#e6e6e3] bg-[#fafaf9] p-12 text-center">
-        <p className="text-[11px] font-medium tracking-[0.08em] text-[#8a8a84] uppercase">
-          Material Library
+      <section className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-[#eaeae7] bg-[#fafaf9] p-10 text-center">
+        <p className="text-[10.5px] font-medium tracking-[0.08em] text-[#8a8a84] uppercase">
+          {t.library.eyebrow}
         </p>
-        <h2 className="mt-2 text-[20px] font-medium tracking-[-0.015em] text-[#141414]">
-          No cached textures yet
+        <h2 className="mt-1.5 text-[19px] font-medium tracking-[-0.015em] text-[#141414]">
+          {t.library.emptyTitle}
         </h2>
-        <p className="mt-2 max-w-md text-[13.5px] leading-relaxed text-[#5c5c58]">
-          Every diffuse map you generate is automatically semantically tagged and cached right in
-          your browser with its original reference photo attached.
+        <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-[#5c5c58]">
+          {t.library.emptyBody}
         </p>
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
           <button
             type="button"
             onClick={onGoToCreate}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#141414] px-4 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#2a2a28]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#141414] px-3.5 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[#2a2a28]"
           >
-            <PlusSquare className="h-4 w-4" strokeWidth={1.6} />
-            Sample Your First Surface
+            <PlusSquare className="h-3.5 w-3.5" strokeWidth={1.6} />
+            {t.library.sampleFirst}
           </button>
           <button
             type="button"
             onClick={() => importInputRef.current?.click()}
-            className="inline-flex items-center gap-2 rounded-lg border border-[#e6e6e3] bg-white px-4 py-2.5 text-[13px] font-medium text-[#141414] transition-colors hover:border-[#141414]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-3.5 py-2 text-[12.5px] font-medium text-[#141414] transition-colors hover:border-[#141414]"
           >
-            <Upload className="h-4 w-4 text-[#5c5c58]" strokeWidth={1.6} />
-            Import Swatch
+            <Upload className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
+            {t.library.importSwatch}
           </button>
         </div>
         <input
@@ -175,36 +185,35 @@ export function LibraryView({
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-5">
+    <div className="flex flex-1 flex-col gap-4">
       {/* Top Library Header & Storage Efficiency Bar */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-2.5">
         <div>
-          <p className="text-[11px] font-medium tracking-[0.08em] text-[#8a8a84] uppercase">
-            Cached Material Library
+          <p className="text-[10.5px] font-medium tracking-[0.08em] text-[#8a8a84] uppercase">
+            {t.library.eyebrow}
           </p>
-          <h1 className="mt-0.5 text-[20px] font-medium tracking-[-0.02em] text-[#141414]">
+          <h1 className="mt-0.5 text-[18px] font-medium tracking-[-0.02em] text-[#141414]">
             {filtered.length === items.length
-              ? `${items.length} ${items.length === 1 ? 'Material' : 'Materials'}`
-              : `${filtered.length} of ${items.length} Materials`}
+              ? t.library.materialCount(items.length)
+              : t.library.filteredCount(filtered.length, items.length)}
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {stats && (
-            <div className="inline-flex items-center gap-2 rounded-lg border border-[#e6e6e3] bg-[#fafaf9] px-3 py-1.5 text-[11.5px] text-[#5c5c58] tabular-nums">
+            <div className="inline-flex items-center gap-2 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1 text-[11px] text-[#5c5c58] tabular-nums">
               <HardDrive className="h-3.5 w-3.5 text-[#8a8a84]" strokeWidth={1.6} />
               <span>
-                {stats.uniqueSourceImageCount} source{' '}
-                {stats.uniqueSourceImageCount === 1 ? 'photo' : 'photos'} · {stats.versionCount}{' '}
-                {stats.versionCount === 1 ? 'version' : 'versions'} ·{' '}
+                {t.library.sourcePhotos(stats.uniqueSourceImageCount)} ·{' '}
+                {t.library.versionsCount(stats.versionCount)} ·{' '}
                 <strong className="font-medium text-[#141414]">
                   {formatBytes(stats.totalBytesStored)}
                 </strong>{' '}
-                cached
+                {t.library.cachedSuffix}
               </span>
               {stats.deduplicatedBytesSaved > 0 && (
-                <span className="rounded-full bg-white px-2 py-0.25 text-[10.5px] font-medium text-emerald-700 ring-1 ring-[#e6e6e3]">
-                  {formatBytes(stats.deduplicatedBytesSaved)} deduplicated
+                <span className="rounded-full bg-white px-2 py-0.25 text-[10px] font-medium text-emerald-700 ring-1 ring-[#eaeae7]">
+                  {formatBytes(stats.deduplicatedBytesSaved)} {t.library.deduplicatedSuffix}
                 </span>
               )}
             </div>
@@ -213,10 +222,10 @@ export function LibraryView({
           <button
             type="button"
             onClick={() => importInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#e6e6e3] bg-white px-3 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9]"
           >
             <Upload className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
-            Import Swatch
+            {t.library.importSwatch}
           </button>
           <input
             ref={importInputRef}
@@ -237,21 +246,19 @@ export function LibraryView({
 
       {/* Filtered Results */}
       {filtered.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-[#e6e6e3] bg-[#fafaf9] py-16 text-center">
-          <p className="text-[14px] font-medium text-[#141414]">No matching materials</p>
-          <p className="mt-1 text-[12.5px] text-[#5c5c58]">
-            Try broadening your semantic search or clearing active filters.
-          </p>
+        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-[#eaeae7] bg-[#fafaf9] py-14 text-center">
+          <p className="text-[13.5px] font-medium text-[#141414]">{t.library.noMatchesTitle}</p>
+          <p className="mt-1 text-[12px] text-[#5c5c58]">{t.library.noMatchesBody}</p>
           <button
             type="button"
             onClick={() => setFilters(DEFAULT_LIBRARY_FILTERS)}
-            className="mt-4 rounded-lg border border-[#141414] bg-white px-3.5 py-1.5 text-[12.5px] font-medium text-[#141414] hover:bg-[#141414] hover:text-white"
+            className="mt-3.5 rounded-lg border border-[#141414] bg-white px-3 py-1.5 text-[12px] font-medium text-[#141414] hover:bg-[#141414] hover:text-white"
           >
-            Clear All Filters
+            {t.library.clearAllFilters}
           </button>
         </div>
       ) : groupedBySource ? (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {groupedBySource.map((group) => {
             const srcThumb = group.sourceImage
               ? getOrCreateBlobUrl(
@@ -260,22 +267,20 @@ export function LibraryView({
                 )
               : null;
             return (
-              <section key={group.key} className="space-y-3">
-                <div className="flex items-center justify-between border-b border-[#e6e6e3] pb-2">
-                  <div className="flex items-center gap-3">
+              <section key={group.key} className="space-y-2.5">
+                <div className="flex items-center justify-between border-b border-[#eaeae7] pb-2">
+                  <div className="flex items-center gap-2.5">
                     {srcThumb && (
                       <img
                         src={srcThumb}
                         alt={group.label}
-                        className="h-9 w-12 rounded-md border border-[#e6e6e3] object-cover"
+                        className="h-8 w-11 rounded-md border border-[#eaeae7] object-cover"
                       />
                     )}
                     <div>
-                      <h2 className="text-[13.5px] font-medium text-[#141414]">{group.label}</h2>
-                      <p className="text-[11px] text-[#8a8a84] tabular-nums">
-                        {group.items.length}{' '}
-                        {group.items.length === 1 ? 'material' : 'materials'} sharing 1 cached
-                        source photo
+                      <h2 className="text-[13px] font-medium text-[#141414]">{group.label}</h2>
+                      <p className="text-[10.5px] text-[#8a8a84] tabular-nums">
+                        {t.library.sharingSourceCount(group.items.length)}
                       </p>
                     </div>
                   </div>
@@ -283,14 +288,14 @@ export function LibraryView({
                     <button
                       type="button"
                       onClick={() => onOpenSourceInCreate(group.sourceImage!.id)}
-                      className="rounded-md border border-[#e6e6e3] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]"
+                      className="rounded-md border border-[#eaeae7] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]"
                     >
-                      Sample Another Surface
+                      {t.library.sampleAnotherSurface}
                     </button>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                   {group.items.map((item) => (
                     <MaterialCard
                       key={item.material.id}
@@ -308,7 +313,7 @@ export function LibraryView({
           })}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {filtered.map((item) => (
             <MaterialCard
               key={item.material.id}
@@ -332,24 +337,22 @@ export function LibraryView({
           aria-modal="true"
         >
           <div
-            className="w-full max-w-sm rounded-xl border border-[#e6e6e3] bg-white p-5 shadow-xl"
+            className="w-full max-w-sm rounded-xl border border-[#eaeae7] bg-white p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-[15px] font-medium text-[#141414]">
-              Delete &ldquo;{pendingDeleteItem.material.name}&rdquo;?
+            <h3 className="text-[14.5px] font-medium text-[#141414]">
+              {t.library.deleteModalTitle(pendingDeleteItem.material.name)}
             </h3>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#5c5c58]">
-              This removes the material and its {pendingDeleteItem.versionCount}{' '}
-              {pendingDeleteItem.versionCount === 1 ? 'version' : 'versions'} from browser cache.
-              Any shared reference photo or duplicated textures remain safely preserved.
+            <p className="mt-1.5 text-[12px] leading-relaxed text-[#5c5c58]">
+              {t.library.deleteModalBody(pendingDeleteItem.versionCount)}
             </p>
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setPendingDeleteId(null)}
-                className="rounded-lg border border-[#e6e6e3] px-3.5 py-1.5 text-[12.5px] font-medium text-[#5c5c58] hover:text-[#141414]"
+                className="rounded-lg border border-[#eaeae7] px-3 py-1.5 text-[12px] font-medium text-[#5c5c58] hover:text-[#141414]"
               >
-                Cancel
+                {t.library.cancel}
               </button>
               <button
                 type="button"
@@ -357,9 +360,9 @@ export function LibraryView({
                   onDeleteMaterial(pendingDeleteItem.material.id);
                   setPendingDeleteId(null);
                 }}
-                className="rounded-lg bg-red-600 px-3.5 py-1.5 text-[12.5px] font-medium text-white hover:bg-red-700"
+                className="rounded-lg bg-red-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-red-700"
               >
-                Delete
+                {t.library.delete}
               </button>
             </div>
           </div>

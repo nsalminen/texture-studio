@@ -1,4 +1,5 @@
 import { Check, GitBranchPlus, RotateCcw } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 import {
   DEFAULT_ADJUSTMENTS,
   areAdjustmentsDefault,
@@ -15,39 +16,6 @@ interface AdjustmentPanelProps {
   isSaving?: boolean;
 }
 
-interface SliderSpec {
-  key: keyof ImageAdjustments;
-  label: string;
-  min: number;
-  max: number;
-  suffix?: string;
-  hintLeft?: string;
-  hintRight?: string;
-}
-
-const SLIDERS: SliderSpec[] = [
-  { key: 'hue', label: 'Hue', min: -180, max: 180, suffix: '°' },
-  { key: 'saturation', label: 'Saturation', min: -100, max: 100 },
-  { key: 'brightness', label: 'Brightness', min: -50, max: 50 },
-  { key: 'contrast', label: 'Contrast', min: -50, max: 50 },
-  {
-    key: 'warmth',
-    label: 'Warmth / Temp',
-    min: -50,
-    max: 50,
-    hintLeft: 'Cool',
-    hintRight: 'Warm',
-  },
-  { key: 'exposure', label: 'Exposure', min: -50, max: 50 },
-];
-
-const STUDIO_TONE_PRESETS: Array<{ label: string; patch: Partial<ImageAdjustments> }> = [
-  { label: 'Warmer', patch: { warmth: 14, saturation: 4 } },
-  { label: 'Cooler', patch: { warmth: -14, saturation: -4 } },
-  { label: 'Lift Tone', patch: { brightness: 10, exposure: 8, contrast: -6 } },
-  { label: 'Muted Matte', patch: { saturation: -18, contrast: -10 } },
-];
-
 export function AdjustmentPanel({
   draft,
   saved,
@@ -56,41 +24,70 @@ export function AdjustmentPanel({
   onUpdateCurrentVersion,
   isSaving,
 }: AdjustmentPanelProps) {
+  const { t } = useI18n();
   const isDirty = !areAdjustmentsEqual(draft, saved);
   const isDefault = areAdjustmentsDefault(draft);
 
+  const sliders: Array<{
+    key: keyof ImageAdjustments;
+    label: string;
+    min: number;
+    max: number;
+    suffix?: string;
+    hintLeft?: string;
+    hintRight?: string;
+  }> = [
+    { key: 'hue', label: t.adjust.hue, min: -180, max: 180, suffix: '°' },
+    { key: 'saturation', label: t.adjust.saturation, min: -100, max: 100 },
+    { key: 'brightness', label: t.adjust.brightness, min: -50, max: 50 },
+    { key: 'contrast', label: t.adjust.contrast, min: -50, max: 50 },
+    {
+      key: 'warmth',
+      label: t.adjust.warmth,
+      min: -50,
+      max: 50,
+      hintLeft: t.adjust.cool,
+      hintRight: t.adjust.warm,
+    },
+    { key: 'exposure', label: t.adjust.exposure, min: -50, max: 50 },
+  ];
+
+  const presets: Array<{ label: string; patch: Partial<ImageAdjustments> }> = [
+    { label: t.adjust.presetWarmer, patch: { warmth: 14, saturation: 4 } },
+    { label: t.adjust.presetCooler, patch: { warmth: -14, saturation: -4 } },
+    { label: t.adjust.presetLift, patch: { brightness: 10, exposure: 8, contrast: -6 } },
+    { label: t.adjust.presetMuted, patch: { saturation: -18, contrast: -10 } },
+  ];
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <div>
         <div className="flex items-center justify-between">
-          <p className="text-[11px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-            Non-Destructive Tone
+          <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
+            {t.adjust.heading}
           </p>
           {!isDefault && (
             <button
               type="button"
               onClick={() => onChange({ ...DEFAULT_ADJUSTMENTS })}
-              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#5c5c58] hover:text-[#141414]"
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5c5c58] hover:text-[#141414]"
             >
               <RotateCcw className="h-3 w-3" strokeWidth={1.6} />
-              Reset All
+              {t.adjust.resetAll}
             </button>
           )}
         </div>
-        <p className="mt-1 text-[11.5px] leading-relaxed text-[#8a8a84]">
-          Live-synced across 2D swatch, tiled seam check, 3D cube, and baked exports. Double-click
-          any label to reset.
-        </p>
+        <p className="mt-1 text-[11px] leading-relaxed text-[#8a8a84]">{t.adjust.description}</p>
       </div>
 
       {/* Quick Interior Presets */}
       <div className="flex flex-wrap gap-1.5">
-        {STUDIO_TONE_PRESETS.map((preset) => (
+        {presets.map((preset) => (
           <button
             key={preset.label}
             type="button"
             onClick={() => onChange({ ...DEFAULT_ADJUSTMENTS, ...preset.patch })}
-            className="rounded-full border border-[#e6e6e3] bg-[#fafaf9] px-2.5 py-1 text-[11.5px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
+            className="rounded-full border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-0.5 text-[11px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
           >
             {preset.label}
           </button>
@@ -98,17 +95,17 @@ export function AdjustmentPanel({
       </div>
 
       {/* Sliders */}
-      <div className="space-y-4">
-        {SLIDERS.map((s) => {
+      <div className="space-y-3.5">
+        {sliders.map((s) => {
           const val = draft[s.key];
           return (
-            <div key={s.key} className="space-y-1.5">
+            <div key={s.key} className="space-y-1">
               <div className="flex items-center justify-between">
                 <label
                   htmlFor={`adj-${s.key}`}
                   onDoubleClick={() => onChange({ ...draft, [s.key]: 0 })}
-                  title="Double-click to reset to 0"
-                  className="cursor-pointer select-none text-[12.5px] font-medium text-[#141414]"
+                  title={t.adjust.doubleClickReset}
+                  className="cursor-pointer select-none text-[12px] font-medium text-[#141414]"
                 >
                   {s.label}
                 </label>
@@ -118,9 +115,11 @@ export function AdjustmentPanel({
                   onClick={() => {
                     if (val !== 0) onChange({ ...draft, [s.key]: 0 });
                   }}
-                  title={val !== 0 ? 'Click to reset to 0' : undefined}
-                  className={`text-[12px] font-medium tabular-nums ${
-                    val !== 0 ? 'text-[#141414] underline decoration-[#d4d4d0] underline-offset-2' : 'text-[#8a8a84]'
+                  title={val !== 0 ? t.adjust.clickReset : undefined}
+                  className={`text-[11.5px] font-medium tabular-nums ${
+                    val !== 0
+                      ? 'text-[#141414] underline decoration-[#d4d4d0] underline-offset-2'
+                      : 'text-[#8a8a84]'
                   }`}
                 >
                   {val > 0 ? `+${val}` : val}
@@ -149,15 +148,15 @@ export function AdjustmentPanel({
       </div>
 
       {/* Save / Versioning Actions */}
-      <div className="space-y-2 border-t border-[#e6e6e3] pt-4">
+      <div className="space-y-2 border-t border-[#eaeae7] pt-3.5">
         <button
           type="button"
           disabled={!isDirty || isSaving}
           onClick={onSaveNewVersion}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#141414] px-3.5 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#e6e6e3] disabled:text-[#8a8a84]"
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#141414] px-3 py-2 text-[12px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#eaeae7] disabled:text-[#8a8a84]"
         >
           <GitBranchPlus className="h-3.5 w-3.5" strokeWidth={1.6} />
-          Save as New Version (0 KB extra)
+          {t.adjust.saveNewVersion}
         </button>
 
         <div className="grid grid-cols-2 gap-2">
@@ -165,19 +164,19 @@ export function AdjustmentPanel({
             type="button"
             disabled={!isDirty || isSaving}
             onClick={onUpdateCurrentVersion}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#e6e6e3] bg-white px-3 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Check className="h-3.5 w-3.5" strokeWidth={1.6} />
-            Update Current
+            {t.adjust.updateCurrent}
           </button>
 
           <button
             type="button"
             disabled={!isDirty || isSaving}
             onClick={() => onChange({ ...saved })}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#e6e6e3] bg-white px-3 py-1.5 text-[12px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414] disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414] disabled:cursor-not-allowed disabled:opacity-45"
           >
-            Revert Unsaved
+            {t.adjust.revertUnsaved}
           </button>
         </div>
       </div>

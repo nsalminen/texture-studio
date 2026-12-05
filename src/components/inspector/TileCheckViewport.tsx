@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Crosshair, Grid2X2, Wand2 } from 'lucide-react';
+import { Grid2X2, Move, Wand2 } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface TileCheckViewportProps {
   adjustedCanvas: HTMLCanvasElement | null;
@@ -18,6 +19,7 @@ export function TileCheckViewport({
   onFixSeams,
   isIterating,
 }: TileCheckViewportProps) {
+  const { t } = useI18n();
   const stageCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [repeats, setRepeats] = useState<(typeof REPEAT_OPTIONS)[number]>(3);
   const [offsetHalf, setOffsetHalf] = useState(false);
@@ -60,7 +62,7 @@ export function TileCheckViewport({
     // Optional architectural hairline seam guides right along the tile edges
     if (showGuides) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(225, 29, 72, 0.72)';
+      ctx.strokeStyle = 'rgba(37, 99, 235, 0.72)';
       ctx.lineWidth = 1.25;
       ctx.setLineDash([5, 4]);
 
@@ -97,7 +99,7 @@ export function TileCheckViewport({
           />
           {offsetHalf && (
             <span className="pointer-events-none absolute top-2.5 left-2.5 rounded bg-[#141414]/80 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs">
-              50% Seam Offset Active — Tile edges meet at center
+              {t.inspector.offsetActiveNotice}
             </span>
           )}
         </div>
@@ -106,7 +108,9 @@ export function TileCheckViewport({
       {/* Tile Verification Studio Toolbar */}
       <div className="mt-3 flex shrink-0 flex-wrap items-center justify-center gap-2 rounded-xl border border-[#eaeae7] bg-white/95 px-3 py-1.5 shadow-xs backdrop-blur-xs">
         <div className="flex items-center gap-1">
-          <span className="mr-1 text-[11px] font-medium text-[#8a8a84]">Repeat</span>
+          <span className="mr-1 text-[11px] font-medium text-[#8a8a84]">
+            {t.inspector.repeatLabel}
+          </span>
           {REPEAT_OPTIONS.map((n) => (
             <button
               key={n}
@@ -123,7 +127,7 @@ export function TileCheckViewport({
           ))}
         </div>
 
-        <span className="h-4 w-[1px] bg-[#e6e6e3]" />
+        <span className="h-4 w-[1px] bg-[#eaeae7]" />
 
         <button
           type="button"
@@ -131,12 +135,12 @@ export function TileCheckViewport({
           className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
             offsetHalf
               ? 'border-[#141414] bg-[#141414] text-white'
-              : 'border-[#e6e6e3] bg-white text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]'
+              : 'border-[#eaeae7] bg-white text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]'
           }`}
-          title="Shifts tiles by 50% horizontally and vertically so seams appear center-frame"
+          title={t.inspector.seamOffsetTitle}
         >
-          <Crosshair className="h-3.5 w-3.5" strokeWidth={1.6} />
-          50% Seam Offset
+          <Move className="h-3.5 w-3.5" strokeWidth={1.6} />
+          {t.inspector.seamOffsetBtn}
         </button>
 
         <button
@@ -144,27 +148,27 @@ export function TileCheckViewport({
           onClick={() => setShowGuides((v) => !v)}
           className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
             showGuides
-              ? 'border-[#E11D48] bg-[#E11D48]/10 text-[#E11D48]'
-              : 'border-[#e6e6e3] bg-white text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]'
+              ? 'border-blue-600 bg-blue-50 text-blue-700'
+              : 'border-[#eaeae7] bg-white text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]'
           }`}
-          title="Highlight exact tile edge seam lines"
+          title={t.inspector.seamLinesTitle}
         >
           <Grid2X2 className="h-3.5 w-3.5" strokeWidth={1.6} />
-          Seam Lines
+          {t.inspector.seamLinesBtn}
         </button>
 
         {onFixSeams && (
           <>
-            <span className="h-4 w-[1px] bg-[#e6e6e3]" />
+            <span className="h-4 w-[1px] bg-[#eaeae7]" />
             <button
               type="button"
               disabled={isIterating}
               onClick={onFixSeams}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#e6e6e3] bg-[#fafaf9] px-2.5 py-1 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:opacity-45"
-              title="Ask Nano Banana to eliminate visible edge seams and macro-tiling repetition"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:opacity-45"
+              title={t.inspector.fixSeamsTitle}
             >
               <Wand2 className="h-3.5 w-3.5" strokeWidth={1.6} />
-              {seamless ? 'Fix Visible Seams' : 'Make Seamless'}
+              {seamless ? t.inspector.fixSeamsBtn : t.inspector.makeSeamlessBtn}
             </button>
           </>
         )}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { SplitSquareHorizontal } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 import { areAdjustmentsDefault, type ImageAdjustments } from '../../types/material';
 
 interface SingleSwatchViewportProps {
@@ -21,6 +22,7 @@ export function SingleSwatchViewport({
   seamless,
   renderTick,
 }: SingleSwatchViewportProps) {
+  const { t } = useI18n();
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [compareSplit, setCompareSplit] = useState(false);
   const [splitRatio, setSplitRatio] = useState(0.5);
@@ -112,10 +114,10 @@ export function SingleSwatchViewport({
                 </div>
               </div>
               <span className="pointer-events-none absolute top-2.5 left-2.5 rounded bg-black/65 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-xs">
-                Original
+                {t.inspector.originalLabel}
               </span>
               <span className="pointer-events-none absolute top-2.5 right-2.5 rounded bg-black/65 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-xs">
-                Adjusted
+                {t.inspector.adjustedLabel}
               </span>
             </>
           )}
@@ -128,7 +130,9 @@ export function SingleSwatchViewport({
           {widthPx} × {heightPx} px
         </span>
         <span className="text-[#d4d4d0]">·</span>
-        <span>{seamless ? 'Seamless Diffuse Map' : 'Single Slab Diffuse Map'}</span>
+        <span>
+          {seamless ? t.inspector.seamlessDiffuseLabel : t.inspector.slabDiffuseLabel}
+        </span>
         {hasChanges && (
           <>
             <span className="text-[#d4d4d0]">·</span>
@@ -142,7 +146,7 @@ export function SingleSwatchViewport({
               }`}
             >
               <SplitSquareHorizontal className="h-3 w-3" strokeWidth={1.6} />
-              {compareSplit ? 'Comparing Split' : 'Compare Before / After'}
+              {compareSplit ? t.inspector.comparingSplit : t.inspector.compareSplit}
             </button>
           </>
         )}

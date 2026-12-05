@@ -12,6 +12,7 @@ import {
   Star,
   Tag,
 } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 import {
   addMaterialVersion,
   deleteVersion,
@@ -72,6 +73,7 @@ export function MaterialInspector({
   onContinueInPicker,
   onDataMutated,
 }: MaterialInspectorProps) {
+  const { t } = useI18n();
   const { material, activeVersion, sourceImage } = summary;
 
   const [viewportMode, setViewportMode] = useState<ViewportMode>('swatch');
@@ -148,7 +150,7 @@ export function MaterialInspector({
       draftAdj,
       adjustedCanvasRef.current ?? undefined
     );
-    setRenderTick((t) => t + 1);
+    setRenderTick((tTick) => tTick + 1);
   }, [raster, draftAdj]);
 
   const handleSaveAsNewVersion = async () => {
@@ -213,7 +215,7 @@ export function MaterialInspector({
   }) => {
     setIsIterating(true);
     setIterationError(null);
-    setIterationStatus('Preparing iteration…');
+    setIterationStatus(t.status.preparingIteration);
     try {
       await iterateMaterialVersion({
         material,
@@ -249,7 +251,7 @@ export function MaterialInspector({
         adjustments: draftAdj,
         format,
       });
-      setExportNotice(`Exported ${filename}`);
+      setExportNotice(t.inspector.exportedNotice(filename));
       window.setTimeout(() => setExportNotice(null), 2600);
     } catch (err) {
       setExportNotice(err instanceof Error ? err.message : 'Export failed.');
@@ -258,50 +260,49 @@ export function MaterialInspector({
 
   return (
     <div className="flex flex-1 flex-col gap-3">
-      {/* Compact Top Inspector Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#eaeae7] bg-white px-3.5 py-2">
-        <div className="flex min-w-0 items-center gap-3">
+      {/* Compact Top Inspector Action Bar (3-column aligned on desktop/laptop) */}
+      <div className="grid grid-cols-1 items-center gap-2.5 rounded-xl border border-[#eaeae7] bg-white px-3.5 py-2 md:grid-cols-[1fr_auto_1fr]">
+        <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#e6e6e3] bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1 text-[12px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
           >
             <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.6} />
-            Library
+            {t.inspector.backToLibrary}
           </button>
 
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="truncate text-[16px] font-medium tracking-[-0.015em] text-[#141414]">
+            <div className="flex items-center gap-1.5">
+              <h1 className="truncate text-[14.5px] font-medium tracking-[-0.015em] text-[#141414]">
                 {material.name}
               </h1>
-              <span className="rounded bg-[#141414] px-1.5 py-0.5 text-[10.5px] font-medium text-white tabular-nums">
+              <span className="shrink-0 rounded bg-[#141414] px-1.5 py-0.5 text-[10px] font-medium text-white tabular-nums">
                 v{activeVersion.versionNumber}
               </span>
               {activeVersion.generationParams.seamless && (
-                <span className="hidden rounded-full bg-[#f4f4f2] px-2 py-0.5 text-[10.5px] font-medium text-[#5c5c58] sm:inline">
-                  Seamless
+                <span className="hidden shrink-0 rounded-full bg-[#f4f4f2] px-2 py-0.5 text-[10px] font-medium text-[#5c5c58] xl:inline">
+                  {t.generate.seamlessBadge}
                 </span>
               )}
             </div>
-            <p className="text-[11.5px] text-[#8a8a84]">
-              {material.metadata.category} · {material.metadata.subMaterial} ·{' '}
-              {material.metadata.primaryColor}
+            <p className="truncate text-[11px] text-[#8a8a84]">
+              {t.enums.categories[material.metadata.category]} · {material.metadata.primaryColor}
             </p>
           </div>
         </div>
 
         {/* Center Viewport Mode Switcher */}
         <div
-          className="flex items-center rounded-lg border border-[#e6e6e3] bg-[#fafaf9] p-0.5"
+          className="flex items-center justify-self-center rounded-lg border border-[#eaeae7] bg-[#f7f7f5] p-0.5"
           role="tablist"
           aria-label="Texture preview modes"
         >
           {(
             [
-              { id: 'swatch', label: 'Single Swatch', icon: Square },
-              { id: 'tile', label: 'Tile Check', icon: Grid3X3 },
-              { id: 'cube3d', label: '3D Cube', icon: Box },
+              { id: 'swatch', label: t.inspector.tabSwatch, icon: Square },
+              { id: 'tile', label: t.inspector.tabTile, icon: Grid3X3 },
+              { id: 'cube3d', label: t.inspector.tabCube, icon: Box },
             ] as const
           ).map(({ id, label, icon: Icon }) => (
             <button
@@ -310,7 +311,7 @@ export function MaterialInspector({
               role="tab"
               aria-selected={viewportMode === id}
               onClick={() => setViewportMode(id)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors ${
                 viewportMode === id
                   ? 'bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                   : 'text-[#5c5c58] hover:text-[#141414]'
@@ -323,9 +324,9 @@ export function MaterialInspector({
         </div>
 
         {/* Right Quick Actions & Export Menu */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-end gap-1.5">
           {exportNotice && (
-            <span className="hidden rounded-full bg-emerald-50 px-2.5 py-1 text-[11.5px] font-medium text-emerald-700 xl:inline">
+            <span className="hidden rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 xl:inline">
               {exportNotice}
             </span>
           )}
@@ -333,13 +334,13 @@ export function MaterialInspector({
           <button
             type="button"
             onClick={() => onToggleFavorite(material.id, !material.favorite)}
-            className={`rounded-lg border p-2 transition-colors ${
+            className={`rounded-lg border p-1.5 transition-colors ${
               material.favorite
                 ? 'border-[#141414] bg-[#141414] text-white'
-                : 'border-[#e6e6e3] bg-white text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]'
+                : 'border-[#eaeae7] bg-white text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]'
             }`}
-            title={material.favorite ? 'Remove favorite' : 'Favorite material'}
-            aria-label={material.favorite ? 'Remove favorite' : 'Favorite material'}
+            title={material.favorite ? t.library.favoriteRemove : t.library.favoriteAdd}
+            aria-label={material.favorite ? t.library.favoriteRemove : t.library.favoriteAdd}
           >
             <Star
               className="h-3.5 w-3.5"
@@ -351,11 +352,11 @@ export function MaterialInspector({
           <button
             type="button"
             onClick={() => onDuplicate(material.id)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#e6e6e3] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9]"
-            title="Duplicate material in library without duplicating image bytes"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9]"
+            title={t.library.duplicateTooltip}
           >
             <Copy className="h-3.5 w-3.5" strokeWidth={1.6} />
-            Duplicate
+            <span className="hidden sm:inline">{t.inspector.duplicate}</span>
           </button>
 
           {/* Export Menu */}
@@ -364,26 +365,28 @@ export function MaterialInspector({
               type="button"
               disabled={!activeBlob}
               onClick={() => setExportMenuOpen((o) => !o)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#141414] px-3.5 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:opacity-45"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#141414] px-3 py-1 text-[12px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:opacity-45"
             >
               <Download className="h-3.5 w-3.5" strokeWidth={1.6} />
-              Export
+              {t.inspector.exportBtn}
               <ChevronDown className="h-3.5 w-3.5 opacity-80" strokeWidth={1.6} />
             </button>
 
             {exportMenuOpen && (
-              <div className="absolute right-0 z-30 mt-1.5 w-64 overflow-hidden rounded-xl border border-[#e6e6e3] bg-white p-1.5 shadow-lg">
+              <div className="absolute right-0 z-30 mt-1.5 w-64 overflow-hidden rounded-xl border border-[#eaeae7] bg-white p-1.5 shadow-lg">
                 <button
                   type="button"
                   onClick={() => void handleExport('png')}
                   className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#fafaf9]"
                 >
                   <span className="text-[12.5px] font-medium text-[#141414]">
-                    Diffuse Map (.png)
+                    {t.inspector.exportPngTitle}
                   </span>
                   <span className="text-[11px] text-[#8a8a84]">
-                    Lossless {activeVersion.generationParams.width}×
-                    {activeVersion.generationParams.height} · V-Ray / Enscape / SketchUp
+                    {t.inspector.exportPngDesc(
+                      activeVersion.generationParams.width,
+                      activeVersion.generationParams.height
+                    )}
                   </span>
                 </button>
                 <button
@@ -392,11 +395,9 @@ export function MaterialInspector({
                   className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#fafaf9]"
                 >
                   <span className="text-[12.5px] font-medium text-[#141414]">
-                    Diffuse Map (.jpg)
+                    {t.inspector.exportJpgTitle}
                   </span>
-                  <span className="text-[11px] text-[#8a8a84]">
-                    Compact 95% quality for lightweight SketchUp models
-                  </span>
+                  <span className="text-[11px] text-[#8a8a84]">{t.inspector.exportJpgDesc}</span>
                 </button>
                 <div className="my-1 border-t border-[#f0f0ed]" />
                 <button
@@ -405,11 +406,9 @@ export function MaterialInspector({
                   className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#fafaf9]"
                 >
                   <span className="text-[12.5px] font-medium text-[#141414]">
-                    SketchUp Material (.skm)
+                    {t.inspector.exportSkmTitle}
                   </span>
-                  <span className="text-[11px] text-[#8a8a84]">
-                    Bundles texture + real-world scale XML + swatch icon
-                  </span>
+                  <span className="text-[11px] text-[#8a8a84]">{t.inspector.exportSkmDesc}</span>
                 </button>
               </div>
             )}
@@ -422,8 +421,8 @@ export function MaterialInspector({
         {/* Interactive Preview Stage */}
         <div className="relative flex min-h-[380px] flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white lg:min-h-0">
           {!raster ? (
-            <div className="flex flex-1 items-center justify-center bg-[#fafaf9] text-[13px] text-[#8a8a84]">
-              Preparing high-resolution diffuse swatch…
+            <div className="flex flex-1 items-center justify-center bg-[#fafaf9] text-[12.5px] text-[#8a8a84]">
+              {t.inspector.preparingSwatch}
             </div>
           ) : viewportMode === 'swatch' ? (
             <SingleSwatchViewport
@@ -463,24 +462,24 @@ export function MaterialInspector({
 
           {isIterating && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-white/80 backdrop-blur-[2px]">
-              <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#d4d4d0] border-t-[#141414]" />
-              <p className="mt-3 text-[13px] font-medium text-[#141414]">
-                {iterationStatus || 'Generating next version…'}
+              <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#d4d4d0] border-t-[#141414]" />
+              <p className="mt-2.5 text-[12.5px] font-medium text-[#141414]">
+                {iterationStatus || t.inspector.generatingNext}
               </p>
             </div>
           )}
         </div>
 
         {/* Right Tabbed Inspector Sidebar */}
-        <aside className="flex flex-col overflow-hidden rounded-xl border border-[#e6e6e3] bg-white">
-          <div className="grid grid-cols-3 border-b border-[#e6e6e3] bg-[#fafaf9] p-1">
+        <aside className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white">
+          <div className="grid shrink-0 grid-cols-3 border-b border-[#eaeae7] bg-[#f7f7f5] p-1">
             {(
               [
-                { id: 'adjust', label: 'Adjust', icon: SlidersHorizontal },
-                { id: 'spec', label: 'Spec & Tags', icon: Tag },
+                { id: 'adjust', label: t.inspector.sidebarAdjust, icon: SlidersHorizontal },
+                { id: 'spec', label: t.inspector.sidebarSpec, icon: Tag },
                 {
                   id: 'versions',
-                  label: `Versions (${versions.length || summary.versionCount})`,
+                  label: t.inspector.sidebarVersions(versions.length || summary.versionCount),
                   icon: History,
                 },
               ] as const
@@ -489,19 +488,19 @@ export function MaterialInspector({
                 key={id}
                 type="button"
                 onClick={() => setInspectorTab(id)}
-                className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-[12px] font-medium transition-colors ${
+                className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-[11.5px] font-medium transition-colors ${
                   inspectorTab === id
                     ? 'bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                     : 'text-[#5c5c58] hover:text-[#141414]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" strokeWidth={1.6} />
+                <Icon className="h-3 w-3 shrink-0" strokeWidth={1.6} />
                 <span className="truncate">{label}</span>
               </button>
             ))}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5">
+          <div className="flex-1 overflow-y-auto p-4">
             {inspectorTab === 'adjust' ? (
               <AdjustmentPanel
                 draft={draftAdj}
