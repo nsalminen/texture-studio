@@ -78,12 +78,12 @@ export async function buildSketchUpSkmBlob(input: BuildSkmInput): Promise<Blob> 
   const documentPropertiesXml = `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
 <documentProperties xmlns="http://sketchup.google.com/schemas/1.0/documentproperties" xmlns:dp="http://sketchup.google.com/schemas/1.0/documentproperties" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://sketchup.google.com/schemas/1.0/documentproperties http://sketchup.google.com/schemas/1.0/documentproperties.xsd">
   <dp:title>${escapeXml(safeName)}</dp:title>
-  <dp:description>Generated with Surface Studio for SketchUp, V-Ray &amp; Enscape</dp:description>
-  <dp:creator>Surface Studio</dp:creator>
+  <dp:description>Generated with Texture Studio for SketchUp, V-Ray &amp; Enscape</dp:description>
+  <dp:creator>Texture Studio</dp:creator>
   <dp:created>${isoNow}</dp:created>
   <dp:modified>${isoNow}</dp:modified>
   <dp:thumbnail>doc_thumbnail.png</dp:thumbnail>
-  <dp:generator dp:name="Surface Studio" dp:version="1.0"/>
+  <dp:generator dp:name="Texture Studio" dp:version="1.0"/>
 </documentProperties>
 `;
 

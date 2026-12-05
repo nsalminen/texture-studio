@@ -127,8 +127,13 @@ export function VersionsSourcePanel({
                     top: `${material.samplePoint.y * 100}%`,
                   }}
                 >
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-[#E11D48] shadow-[0_0_0_1.5px_white]">
-                    <span className="h-1 w-1 rounded-full bg-[#E11D48]" />
+                  <span className="flex h-4.5 w-4.5 items-center justify-center rounded-full border-[1.5px] border-white bg-white/15 shadow-[0_1px_4px_rgba(0,0,0,0.35),0_0_0_1px_rgba(20,20,20,0.45)]">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full border border-white"
+                      style={{
+                        backgroundColor: material.samplePoint.sampledHex ?? '#141414',
+                      }}
+                    />
                   </span>
                 </div>
               )}

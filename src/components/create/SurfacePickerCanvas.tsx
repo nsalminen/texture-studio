@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Crosshair,
   Hand,
   ImagePlus,
   Maximize2,
+  Pipette,
   SquareDashedMousePointer,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { samplePixelHexFromImage } from '../../lib/surfaceCueBuilder';
-import type { MaterialRecord, SamplePoint, SampleRegion, SourceImageRecord } from '../../types/material';
+import type {
+  MaterialRecord,
+  SamplePoint,
+  SampleRegion,
+  SourceImageRecord,
+} from '../../types/material';
 
 type InteractionTool = 'point' | 'region' | 'pan';
 
@@ -37,6 +43,7 @@ export function SurfacePickerCanvas({
   onChangeSource,
   deduplicatedNotice,
 }: SurfacePickerCanvasProps) {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
@@ -51,7 +58,6 @@ export function SurfacePickerCanvas({
 
   const imageUrl = getOrCreateBlobUrl(`src-full-${sourceImage.id}`, sourceImage.blob);
 
-  // Reset zoom/pan when switching reference photo
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
@@ -71,7 +77,6 @@ export function SurfacePickerCanvas({
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    // Middle click or Pan tool initiates canvas drag
     if (tool === 'pan' || e.button === 1 || e.altKey) {
       e.preventDefault();
       setIsPanning(true);
@@ -140,7 +145,6 @@ export function SurfacePickerCanvas({
           sampledHex: hex,
         });
       } else {
-        // Tiny drag behaves like a crisp point click
         onSampleChange({ x: dragRegionStart.x, y: dragRegionStart.y, sampledHex: hex });
       }
       setDragRegionStart(null);
@@ -167,76 +171,76 @@ export function SurfacePickerCanvas({
   const activeRegion = draftRegion ?? samplePoint?.region ?? null;
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-xl border border-[#e6e6e3] bg-white">
-      {/* Top Canvas Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e6e6e3] px-3.5 py-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white">
+      {/* Slim Top Canvas Toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#eaeae7] px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={onChangeSource}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#e6e6e3] bg-white px-2.5 py-1 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#d4d4d0] hover:bg-[#fafaf9]"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#eaeae7] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#d4d4d0] hover:bg-[#fafaf9]"
           >
             <ImagePlus className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
-            Change Photo
+            {t.picker.changePhoto}
           </button>
-          <span className="truncate text-[12.5px] font-medium text-[#141414]">
+          <span className="truncate text-[12px] font-medium text-[#141414]">
             {sourceImage.label}
           </span>
-          <span className="hidden text-[11.5px] text-[#8a8a84] tabular-nums sm:inline">
-            {sourceImage.width} × {sourceImage.height} px
+          <span className="hidden text-[11px] text-[#8a8a84] tabular-nums xl:inline">
+            {sourceImage.width}×{sourceImage.height}
           </span>
           {deduplicatedNotice && (
-            <span className="hidden rounded-full bg-[#f4f4f2] px-2 py-0.5 text-[10.5px] font-medium text-[#5c5c58] md:inline">
-              Cached source reused
+            <span className="hidden rounded-full bg-[#f4f4f2] px-2 py-0.5 text-[10px] font-medium text-[#5c5c58] sm:inline">
+              {t.picker.cachedReused}
             </span>
           )}
         </div>
 
-        {/* Tool + Zoom controls */}
+        {/* Tool + Zoom Controls */}
         <div className="flex items-center gap-1.5">
-          <div className="flex items-center rounded-lg border border-[#e6e6e3] bg-[#fafaf9] p-0.5">
+          <div className="flex items-center rounded-lg border border-[#eaeae7] bg-[#f7f7f5] p-0.5">
             <button
               type="button"
               onClick={() => setTool('point')}
-              title="Click a surface point"
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium transition-colors ${
+              title={t.picker.pointTitle}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
                 tool === 'point'
                   ? 'bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                   : 'text-[#5c5c58] hover:text-[#141414]'
               }`}
             >
-              <Crosshair className="h-3.5 w-3.5" strokeWidth={1.6} />
-              Point
+              <Pipette className="h-3 w-3" strokeWidth={1.6} />
+              {t.picker.pointTool}
             </button>
             <button
               type="button"
               onClick={() => setTool('region')}
-              title="Drag a region over a patterned surface"
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium transition-colors ${
+              title={t.picker.regionTitle}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
                 tool === 'region'
                   ? 'bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                   : 'text-[#5c5c58] hover:text-[#141414]'
               }`}
             >
-              <SquareDashedMousePointer className="h-3.5 w-3.5" strokeWidth={1.6} />
-              Region
+              <SquareDashedMousePointer className="h-3 w-3" strokeWidth={1.6} />
+              {t.picker.regionTool}
             </button>
             <button
               type="button"
               onClick={() => setTool('pan')}
-              title="Pan zoomed image"
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium transition-colors ${
+              title={t.picker.panTitle}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
                 tool === 'pan'
                   ? 'bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                   : 'text-[#5c5c58] hover:text-[#141414]'
               }`}
             >
-              <Hand className="h-3.5 w-3.5" strokeWidth={1.6} />
-              Pan
+              <Hand className="h-3 w-3" strokeWidth={1.6} />
+              {t.picker.panTool}
             </button>
           </div>
 
-          <div className="flex items-center rounded-lg border border-[#e6e6e3] bg-white">
+          <div className="flex items-center rounded-lg border border-[#eaeae7] bg-white">
             <button
               type="button"
               onClick={() =>
@@ -247,20 +251,20 @@ export function SurfacePickerCanvas({
                 })
               }
               disabled={zoom <= 1}
-              className="p-1.5 text-[#5c5c58] hover:text-[#141414] disabled:opacity-35"
-              aria-label="Zoom out"
+              className="p-1 text-[#5c5c58] hover:text-[#141414] disabled:opacity-35"
+              aria-label={t.picker.zoomOut}
             >
               <ZoomOut className="h-3.5 w-3.5" strokeWidth={1.6} />
             </button>
-            <span className="min-w-[42px] text-center text-[11.5px] font-medium text-[#5c5c58] tabular-nums">
+            <span className="min-w-[38px] text-center text-[11px] font-medium text-[#5c5c58] tabular-nums">
               {Math.round(zoom * 100)}%
             </span>
             <button
               type="button"
               onClick={() => setZoom((z) => Math.min(4, Number((z + 0.5).toFixed(2))))}
               disabled={zoom >= 4}
-              className="p-1.5 text-[#5c5c58] hover:text-[#141414] disabled:opacity-35"
-              aria-label="Zoom in"
+              className="p-1 text-[#5c5c58] hover:text-[#141414] disabled:opacity-35"
+              aria-label={t.picker.zoomIn}
             >
               <ZoomIn className="h-3.5 w-3.5" strokeWidth={1.6} />
             </button>
@@ -268,9 +272,9 @@ export function SurfacePickerCanvas({
               <button
                 type="button"
                 onClick={resetView}
-                className="border-l border-[#e6e6e3] p-1.5 text-[#5c5c58] hover:text-[#141414]"
-                title="Reset zoom"
-                aria-label="Reset zoom"
+                className="border-l border-[#eaeae7] p-1 text-[#5c5c58] hover:text-[#141414]"
+                title={t.picker.resetZoom}
+                aria-label={t.picker.resetZoom}
               >
                 <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.6} />
               </button>
@@ -279,96 +283,103 @@ export function SurfacePickerCanvas({
         </div>
       </div>
 
-      {/* Interactive Stage */}
+      {/* Interactive Stage (bounded cleanly for laptop viewports) */}
       <div
         ref={containerRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onWheel={handleWheel}
-        className={`studio-stage-grid relative flex min-h-[420px] flex-1 select-none items-center justify-center overflow-hidden p-4 ${
+        className={`studio-stage-grid relative flex min-h-[340px] flex-1 select-none items-center justify-center overflow-hidden p-4 lg:min-h-0 ${
           tool === 'pan'
             ? isPanning
               ? 'cursor-grabbing'
               : 'cursor-grab'
-            : 'cursor-crosshair'
+            : tool === 'region'
+              ? 'cursor-crosshair'
+              : 'cursor-pointer'
         }`}
       >
         <div
-          className="relative inline-block max-h-full max-w-full transition-transform duration-75 will-change-transform"
+          className="relative flex max-h-full max-w-full items-center justify-center transition-transform duration-75 will-change-transform"
           style={{
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
             transformOrigin: 'center center',
           }}
         >
-          <img
-            ref={imgRef}
-            src={imageUrl}
-            alt={sourceImage.label}
-            draggable={false}
-            className="block max-h-[65vh] max-w-full rounded-md object-contain shadow-[0_2px_16px_rgba(0,0,0,0.06)]"
-          />
-
-          {/* Previously Extracted Material Pins on this Photo */}
-          {existingMaterials.map((mat, idx) => {
-            if (!mat.samplePoint) return null;
-            return (
-              <button
-                key={mat.id}
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onInspectExistingMaterial?.(mat.id);
-                }}
-                title={`${mat.name} — Click to inspect in Library`}
-                style={{
-                  left: `${mat.samplePoint.x * 100}%`,
-                  top: `${mat.samplePoint.y * 100}%`,
-                }}
-                className="group absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-white bg-[#141414]/85 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-md transition-transform hover:scale-110"
-              >
-                {idx + 1}
-              </button>
-            );
-          })}
-
-          {/* Region Selection Box */}
-          {activeRegion && activeRegion.width > 0.005 && activeRegion.height > 0.005 && (
-            <div
-              className="pointer-events-none absolute border-2 border-[#E11D48] bg-[#E11D48]/10 shadow-[0_0_0_1.5px_rgba(255,255,255,0.9)]"
-              style={{
-                left: `${activeRegion.x * 100}%`,
-                top: `${activeRegion.y * 100}%`,
-                width: `${activeRegion.width * 100}%`,
-                height: `${activeRegion.height * 100}%`,
-              }}
+          <div className="relative inline-block max-h-full max-w-full">
+            <img
+              ref={imgRef}
+              src={imageUrl}
+              alt={sourceImage.label}
+              draggable={false}
+              className="block max-h-[calc(100vh-185px)] max-w-full rounded-md object-contain shadow-[0_2px_16px_rgba(0,0,0,0.06)]"
             />
-          )}
 
-          {/* Active Target Surface Pin */}
-          {samplePoint && !draftRegion && (
-            <div
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
-              style={{
-                left: `${samplePoint.x * 100}%`,
-                top: `${samplePoint.y * 100}%`,
-              }}
-            >
-              {/* Outer white + vermilion reticle ring */}
-              <div className="relative flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#E11D48] shadow-[0_0_0_2px_rgba(255,255,255,0.95),0_2px_10px_rgba(0,0,0,0.2)]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#E11D48] ring-2 ring-white" />
-                <span className="absolute -top-2 h-2 w-[1.5px] bg-[#E11D48] shadow-[0_0_0_1px_white]" />
-                <span className="absolute -bottom-2 h-2 w-[1.5px] bg-[#E11D48] shadow-[0_0_0_1px_white]" />
-                <span className="absolute -left-2 h-[1.5px] w-2 bg-[#E11D48] shadow-[0_0_0_1px_white]" />
-                <span className="absolute -right-2 h-[1.5px] w-2 bg-[#E11D48] shadow-[0_0_0_1px_white]" />
+            {/* Previously Extracted Material Pins */}
+            {existingMaterials.map((mat, idx) => {
+              if (!mat.samplePoint) return null;
+              return (
+                <button
+                  key={mat.id}
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onInspectExistingMaterial?.(mat.id);
+                  }}
+                  title={`${mat.name} — ${t.picker.inspectTooltipSuffix}`}
+                  style={{
+                    left: `${mat.samplePoint.x * 100}%`,
+                    top: `${mat.samplePoint.y * 100}%`,
+                  }}
+                  className="absolute flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/95 bg-[#141414]/85 text-[10px] font-medium text-white shadow-sm transition-transform hover:scale-110"
+                >
+                  {idx + 1}
+                </button>
+              );
+            })}
+
+            {/* Minimal Architectural Region Marquee */}
+            {activeRegion && activeRegion.width > 0.005 && activeRegion.height > 0.005 && (
+              <div
+                className="pointer-events-none absolute rounded-[2px] border-[1.5px] border-white bg-white/10 shadow-[0_0_0_1px_rgba(20,20,20,0.65),inset_0_0_0_1px_rgba(20,20,20,0.3)]"
+                style={{
+                  left: `${activeRegion.x * 100}%`,
+                  top: `${activeRegion.y * 100}%`,
+                  width: `${activeRegion.width * 100}%`,
+                  height: `${activeRegion.height * 100}%`,
+                }}
+              >
+                <span className="absolute -top-1 -left-1 h-2 w-2 rounded-[1px] border border-[#141414] bg-white" />
+                <span className="absolute -top-1 -right-1 h-2 w-2 rounded-[1px] border border-[#141414] bg-white" />
+                <span className="absolute -bottom-1 -left-1 h-2 w-2 rounded-[1px] border border-[#141414] bg-white" />
+                <span className="absolute -right-1 -bottom-1 h-2 w-2 rounded-[1px] border border-[#141414] bg-white" />
               </div>
-            </div>
-          )}
+            )}
+
+            {/* Refined Minimalist Sampler Ring Pin (no gun crosshair!) */}
+            {samplePoint && !draftRegion && (
+              <div
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                style={{
+                  left: `${samplePoint.x * 100}%`,
+                  top: `${samplePoint.y * 100}%`,
+                }}
+              >
+                <div className="flex h-7 w-7 items-center justify-center rounded-full border-[2px] border-white bg-white/15 shadow-[0_2px_10px_rgba(0,0,0,0.28),0_0_0_1px_rgba(20,20,20,0.45)] backdrop-blur-[1px]">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full border-[1.5px] border-white shadow-[0_0_2px_rgba(0,0,0,0.4)]"
+                    style={{ backgroundColor: samplePoint.sampledHex ?? '#141414' }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Floating Subtle Status Hint */}
-        <div className="pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-[#e6e6e3] bg-white/95 px-3.5 py-1.5 text-[12px] text-[#5c5c58] shadow-sm backdrop-blur-xs">
+        {/* Subtle Bottom Status Pill */}
+        <div className="pointer-events-none absolute bottom-2.5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#eaeae7] bg-white/95 px-3 py-1 text-[11.5px] text-[#5c5c58] shadow-xs backdrop-blur-xs">
           {samplePoint ? (
             <>
               {samplePoint.sampledHex && (
@@ -377,22 +388,18 @@ export function SurfacePickerCanvas({
                   style={{ backgroundColor: samplePoint.sampledHex }}
                 />
               )}
-              <span className="font-medium text-[#141414]">Surface targeted</span>
+              <span className="font-medium text-[#141414]">{t.picker.surfaceTargeted}</span>
               <span className="tabular-nums text-[#8a8a84]">
                 ({Math.round(samplePoint.x * 100)}%, {Math.round(samplePoint.y * 100)}%)
               </span>
               {samplePoint.sampledHex && (
-                <span className="font-mono text-[11px] text-[#5c5c58]">
+                <span className="font-mono text-[10.5px] text-[#5c5c58]">
                   {samplePoint.sampledHex}
                 </span>
               )}
             </>
           ) : (
-            <span>
-              {tool === 'region'
-                ? 'Drag across a patterned surface to define sample area'
-                : 'Click any surface in the photo (wood, fabric, stone, tile, metal)'}
-            </span>
+            <span>{tool === 'region' ? t.picker.hintRegion : t.picker.hintPoint}</span>
           )}
         </div>
       </div>

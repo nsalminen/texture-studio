@@ -87,22 +87,24 @@ export function TileCheckViewport({
   }, [adjustedCanvas, repeats, offsetHalf, showGuides, renderTick]);
 
   return (
-    <div className="studio-stage-grid relative flex h-full min-h-[420px] flex-col items-center justify-center overflow-hidden p-5">
+    <div className="studio-stage-grid relative flex h-full min-h-0 flex-1 flex-col items-center justify-center overflow-hidden p-4">
       {/* Tiled Surface Canvas */}
-      <div className="relative max-h-[62vh] max-w-full overflow-hidden rounded-lg border border-[#e6e6e3] bg-white shadow-[0_6px_28px_rgba(0,0,0,0.06)]">
-        <canvas
-          ref={stageCanvasRef}
-          className="block max-h-[62vh] max-w-full object-contain"
-        />
-        {offsetHalf && (
-          <span className="pointer-events-none absolute top-2.5 left-2.5 rounded bg-[#141414]/80 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs">
-            50% Seam Offset Active — Tile edges meet at center
-          </span>
-        )}
+      <div className="flex min-h-0 max-w-full flex-1 items-center justify-center">
+        <div className="relative max-h-full max-w-full overflow-hidden rounded-lg border border-[#eaeae7] bg-white shadow-[0_6px_24px_rgba(0,0,0,0.06)]">
+          <canvas
+            ref={stageCanvasRef}
+            className="block max-h-[calc(100vh-232px)] max-w-full object-contain"
+          />
+          {offsetHalf && (
+            <span className="pointer-events-none absolute top-2.5 left-2.5 rounded bg-[#141414]/80 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs">
+              50% Seam Offset Active — Tile edges meet at center
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Tile Verification Studio Toolbar */}
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#e6e6e3] bg-white/95 px-3 py-2 shadow-xs backdrop-blur-xs">
+      <div className="mt-3 flex shrink-0 flex-wrap items-center justify-center gap-2 rounded-xl border border-[#eaeae7] bg-white/95 px-3 py-1.5 shadow-xs backdrop-blur-xs">
         <div className="flex items-center gap-1">
           <span className="mr-1 text-[11px] font-medium text-[#8a8a84]">Repeat</span>
           {REPEAT_OPTIONS.map((n) => (

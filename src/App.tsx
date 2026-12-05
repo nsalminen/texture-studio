@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { I18nProvider } from './i18n/I18nContext';
 import { Header, type ActiveTab } from './components/Header';
 import { SettingsDialog } from './components/SettingsDialog';
 import { GenerationPanel } from './components/create/GenerationPanel';
@@ -260,22 +261,23 @@ export function App() {
   const hasApiKey = Boolean(settings.apiKey.trim()) || hasServerApiKey;
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-[#141414]">
-      <Header
-        activeTab={activeTab}
-        onTabChange={(tab) => {
-          setActiveTab(tab);
-          if (tab === 'library') setSelectedMaterialId(null);
-        }}
-        materialCount={materialSummaries.length}
-        hasApiKey={hasApiKey}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
+    <I18nProvider locale={settings.language}>
+      <div className="flex min-h-screen flex-col bg-white text-[#141414]">
+        <Header
+          activeTab={activeTab}
+          onTabChange={(tab) => {
+            setActiveTab(tab);
+            if (tab === 'library') setSelectedMaterialId(null);
+          }}
+          materialCount={materialSummaries.length}
+          hasApiKey={hasApiKey}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
 
-      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-5 py-5">
-        {activeTab === 'create' ? (
-          activeSource ? (
-            <div className="grid flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_390px]">
+        <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 py-3.5 xl:px-6 xl:py-4">
+          {activeTab === 'create' ? (
+            activeSource ? (
+              <div className="grid flex-1 grid-cols-1 gap-4 lg:h-[calc(100vh-76px)] lg:min-h-[500px] lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_370px]">
               <SurfacePickerCanvas
                 sourceImage={activeSource}
                 samplePoint={samplePoint}
@@ -354,14 +356,15 @@ export function App() {
         )}
       </main>
 
-      <SettingsDialog
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        settings={settings}
-        hasServerApiKey={hasServerApiKey}
-        onSave={handleSaveSettings}
-      />
-    </div>
+        <SettingsDialog
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          settings={settings}
+          hasServerApiKey={hasServerApiKey}
+          onSave={handleSaveSettings}
+        />
+      </div>
+    </I18nProvider>
   );
 }
 

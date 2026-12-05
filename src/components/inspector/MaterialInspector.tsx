@@ -257,9 +257,9 @@ export function MaterialInspector({
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-4">
-      {/* Top Inspector Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e6e6e3] bg-white px-4 py-3">
+    <div className="flex flex-1 flex-col gap-3">
+      {/* Compact Top Inspector Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#eaeae7] bg-white px-3.5 py-2">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -417,10 +417,10 @@ export function MaterialInspector({
         </div>
       </div>
 
-      {/* Main Split Workspace */}
-      <div className="grid flex-1 grid-cols-1 gap-4 lg:h-[calc(100vh-172px)] lg:min-h-[560px] lg:grid-cols-[minmax(0,1fr)_390px]">
+      {/* Main Split Workspace — Sized cleanly for 13" laptops and wide displays */}
+      <div className="grid flex-1 grid-cols-1 gap-3.5 lg:h-[calc(100vh-136px)] lg:min-h-[460px] lg:grid-cols-[minmax(0,1fr)_325px] xl:grid-cols-[minmax(0,1fr)_365px]">
         {/* Interactive Preview Stage */}
-        <div className="relative flex min-h-[460px] flex-col overflow-hidden rounded-xl border border-[#e6e6e3] bg-white lg:min-h-0">
+        <div className="relative flex min-h-[380px] flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white lg:min-h-0">
           {!raster ? (
             <div className="flex flex-1 items-center justify-center bg-[#fafaf9] text-[13px] text-[#8a8a84]">
               Preparing high-resolution diffuse swatch…

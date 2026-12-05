@@ -423,8 +423,8 @@ export function CubePreview3D({
         </button>
       </div>
 
-      {/* Bottom 3D Studio Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e6e6e3] bg-white px-4 py-2.5">
+      {/* Bottom 3D Studio Controls (compact single-row fit for 13" laptops) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#eaeae7] bg-white px-3 py-2">
         {/* Geometry Picker */}
         <div className="flex items-center gap-1">
           {(
@@ -470,7 +470,7 @@ export function CubePreview3D({
         </div>
 
         {/* Lighting Preset */}
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           {(Object.keys(LIGHTING_PRESETS) as LightingPreset[]).map((key) => (
             <button
               key={key}
@@ -482,13 +482,13 @@ export function CubePreview3D({
                   : 'border-transparent text-[#5c5c58] hover:text-[#141414]'
               }`}
             >
-              {LIGHTING_PRESETS[key].label}
+              {key === 'daylight' ? '5500K' : key === 'warm' ? '3000K' : 'Neutral'}
             </button>
           ))}
         </div>
 
         {/* Roughness Preview Slider */}
-        <div className="flex min-w-[145px] items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <span className="text-[11px] font-medium text-[#8a8a84]">Roughness</span>
           <input
             type="range"
@@ -497,10 +497,10 @@ export function CubePreview3D({
             step={0.02}
             value={roughness}
             onChange={(e) => setRoughness(Number(e.target.value))}
-            className="studio-slider w-20"
+            className="studio-slider w-16"
             aria-label="Preview surface roughness"
           />
-          <span className="w-7 text-right text-[11px] text-[#5c5c58] tabular-nums">
+          <span className="w-6 text-right text-[11px] text-[#5c5c58] tabular-nums">
             {roughness.toFixed(2)}
           </span>
         </div>

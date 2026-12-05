@@ -75,7 +75,7 @@ export function SingleSwatchViewport({
   };
 
   return (
-    <div className="studio-stage-grid relative flex h-full min-h-[420px] flex-col items-center justify-center overflow-hidden p-6">
+    <div className="studio-stage-grid relative flex h-full min-h-0 flex-1 flex-col items-center justify-center overflow-hidden p-4">
       <div
         ref={frameRef}
         onPointerDown={(e) => {
@@ -91,37 +91,39 @@ export function SingleSwatchViewport({
         onPointerUp={() => {
           draggingRef.current = false;
         }}
-        className={`relative max-h-[64vh] max-w-full overflow-hidden rounded-lg border border-[#e6e6e3] bg-white shadow-[0_6px_28px_rgba(0,0,0,0.06)] ${
+        className={`relative flex min-h-0 max-w-full flex-1 items-center justify-center overflow-hidden ${
           compareSplit ? 'cursor-ew-resize select-none' : ''
         }`}
       >
-        <canvas
-          ref={displayCanvasRef}
-          className="block max-h-[64vh] max-w-full object-contain"
-        />
+        <div className="relative max-h-full max-w-full overflow-hidden rounded-lg border border-[#eaeae7] bg-white shadow-[0_6px_24px_rgba(0,0,0,0.06)]">
+          <canvas
+            ref={displayCanvasRef}
+            className="block max-h-[calc(100vh-225px)] max-w-full object-contain"
+          />
 
-        {compareSplit && (
-          <>
-            <div
-              className="pointer-events-none absolute inset-y-0 w-[1.5px] bg-white shadow-[0_0_6px_rgba(0,0,0,0.45)]"
-              style={{ left: `${splitRatio * 100}%` }}
-            >
-              <div className="absolute top-1/2 left-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-[#e6e6e3] bg-white text-[#141414] shadow-md">
-                <SplitSquareHorizontal className="h-3.5 w-3.5" strokeWidth={1.6} />
+          {compareSplit && (
+            <>
+              <div
+                className="pointer-events-none absolute inset-y-0 w-[1.5px] bg-white shadow-[0_0_6px_rgba(0,0,0,0.45)]"
+                style={{ left: `${splitRatio * 100}%` }}
+              >
+                <div className="absolute top-1/2 left-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-[#e6e6e3] bg-white text-[#141414] shadow-md">
+                  <SplitSquareHorizontal className="h-3.5 w-3.5" strokeWidth={1.6} />
+                </div>
               </div>
-            </div>
-            <span className="pointer-events-none absolute top-2.5 left-2.5 rounded bg-black/65 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-xs">
-              Original
-            </span>
-            <span className="pointer-events-none absolute top-2.5 right-2.5 rounded bg-black/65 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-xs">
-              Adjusted
-            </span>
-          </>
-        )}
+              <span className="pointer-events-none absolute top-2.5 left-2.5 rounded bg-black/65 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-xs">
+                Original
+              </span>
+              <span className="pointer-events-none absolute top-2.5 right-2.5 rounded bg-black/65 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-xs">
+                Adjusted
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Bottom Floating Bar */}
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#e6e6e3] bg-white/95 px-3.5 py-1.5 text-[11.5px] text-[#5c5c58] shadow-xs backdrop-blur-xs">
+      <div className="mt-3 flex shrink-0 flex-wrap items-center justify-center gap-2 rounded-full border border-[#eaeae7] bg-white/95 px-3.5 py-1 text-[11.5px] text-[#5c5c58] shadow-xs backdrop-blur-xs">
         <span className="font-medium text-[#141414] tabular-nums">
           {widthPx} × {heightPx} px
         </span>
