@@ -10,6 +10,7 @@ export function loadSettings(): StudioSettings {
     return {
       ...DEFAULT_STUDIO_SETTINGS,
       ...parsed,
+      language: parsed.language === 'ko' ? 'ko' : 'en',
       defaultSize:
         typeof parsed.defaultSize === 'number' && parsed.defaultSize >= 256 && parsed.defaultSize <= 4096
           ? parsed.defaultSize
