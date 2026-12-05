@@ -277,7 +277,7 @@ export function App() {
         <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 py-3.5 xl:px-6 xl:py-4">
           {activeTab === 'create' ? (
             activeSource ? (
-              <div className="grid flex-1 grid-cols-1 gap-4 lg:h-[calc(100vh-76px)] lg:min-h-[500px] lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_370px]">
+              <div className="grid grid-cols-1 gap-4 lg:h-[calc(100vh-78px)] lg:min-h-[480px] lg:flex-none lg:grid-cols-[minmax(0,1fr)_340px] lg:overflow-hidden xl:grid-cols-[minmax(0,1fr)_370px]">
               <SurfacePickerCanvas
                 sourceImage={activeSource}
                 samplePoint={samplePoint}

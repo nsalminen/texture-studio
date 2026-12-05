@@ -416,10 +416,10 @@ export function MaterialInspector({
         </div>
       </div>
 
-      {/* Main Split Workspace — Sized cleanly for 13" laptops and wide displays */}
-      <div className="grid flex-1 grid-cols-1 gap-3.5 lg:h-[calc(100vh-136px)] lg:min-h-[460px] lg:grid-cols-[minmax(0,1fr)_325px] xl:grid-cols-[minmax(0,1fr)_365px]">
+      {/* Main Split Workspace — Strictly bounded to viewport height on 13" laptops (1280×720+) */}
+      <div className="grid grid-cols-1 gap-3.5 lg:h-[calc(100vh-152px)] lg:min-h-[440px] lg:flex-none lg:grid-cols-[minmax(0,1fr)_325px] lg:overflow-hidden xl:grid-cols-[minmax(0,1fr)_365px]">
         {/* Interactive Preview Stage */}
-        <div className="relative flex min-h-[380px] flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white lg:min-h-0">
+        <div className="relative flex min-h-[380px] flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white lg:h-full lg:min-h-0">
           {!raster ? (
             <div className="flex flex-1 items-center justify-center bg-[#fafaf9] text-[12.5px] text-[#8a8a84]">
               {t.inspector.preparingSwatch}
@@ -471,7 +471,7 @@ export function MaterialInspector({
         </div>
 
         {/* Right Tabbed Inspector Sidebar */}
-        <aside className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white">
+        <aside className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white lg:h-full">
           <div className="grid shrink-0 grid-cols-3 border-b border-[#eaeae7] bg-[#f7f7f5] p-1">
             {(
               [

@@ -425,9 +425,9 @@ export function CubePreview3D({
       </div>
 
       {/* Bottom 3D Studio Controls (compact single-row fit for 13" laptops) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#eaeae7] bg-white px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5 border-t border-[#eaeae7] bg-white px-3 py-2">
         {/* Geometry Picker */}
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {(
             [
               { id: 'cube', label: t.inspector.geomCube, icon: Box },
@@ -439,21 +439,21 @@ export function CubePreview3D({
               key={id}
               type="button"
               onClick={() => setGeometryKind(id)}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
                 geometryKind === id
                   ? 'bg-[#141414] text-white'
                   : 'bg-[#f4f4f2] text-[#5c5c58] hover:text-[#141414]'
               }`}
             >
-              <Icon className="h-3 w-3" strokeWidth={1.6} />
+              <Icon className="h-3 w-3 shrink-0" strokeWidth={1.6} />
               {label}
             </button>
           ))}
         </div>
 
         {/* UV Repeat */}
-        <div className="flex items-center gap-1">
-          <span className="mr-0.5 text-[11px] font-medium text-[#8a8a84]">
+        <div className="flex shrink-0 items-center gap-1">
+          <span className="mr-0.5 whitespace-nowrap text-[11px] font-medium text-[#8a8a84]">
             {t.inspector.repeatLabel}
           </span>
           {[1, 2, 3, 4].map((r) => (
@@ -461,7 +461,7 @@ export function CubePreview3D({
               key={r}
               type="button"
               onClick={() => setUvRepeat(r)}
-              className={`rounded-md px-2 py-1 text-[11.5px] font-medium tabular-nums transition-colors ${
+              className={`rounded-md px-1.5 py-1 text-[11px] font-medium tabular-nums transition-colors ${
                 uvRepeat === r
                   ? 'bg-[#141414] text-white'
                   : 'bg-[#f4f4f2] text-[#5c5c58] hover:text-[#141414]'
@@ -473,13 +473,13 @@ export function CubePreview3D({
         </div>
 
         {/* Lighting Preset */}
-        <div className="flex items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5">
           {(Object.keys(LIGHTING_PRESETS) as LightingPreset[]).map((key) => (
             <button
               key={key}
               type="button"
               onClick={() => setLighting(key)}
-              className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+              className={`whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
                 lighting === key
                   ? 'border-[#141414] bg-[#fafaf9] text-[#141414]'
                   : 'border-transparent text-[#5c5c58] hover:text-[#141414]'
@@ -495,8 +495,8 @@ export function CubePreview3D({
         </div>
 
         {/* Roughness Preview Slider */}
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-medium text-[#8a8a84]">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="whitespace-nowrap text-[11px] font-medium text-[#8a8a84]">
             {t.inspector.roughnessLabel}
           </span>
           <input

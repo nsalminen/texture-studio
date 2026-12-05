@@ -60,7 +60,7 @@ export function AdjustmentPanel({
   ];
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <div>
         <div className="flex items-center justify-between">
           <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
@@ -77,7 +77,7 @@ export function AdjustmentPanel({
             </button>
           )}
         </div>
-        <p className="mt-1 text-[11px] leading-relaxed text-[#8a8a84]">{t.adjust.description}</p>
+        <p className="mt-0.5 text-[11px] leading-snug text-[#8a8a84]">{t.adjust.description}</p>
       </div>
 
       {/* Quick Interior Presets */}
@@ -95,7 +95,7 @@ export function AdjustmentPanel({
       </div>
 
       {/* Sliders */}
-      <div className="space-y-3.5">
+      <div className="space-y-2.5">
         {sliders.map((s) => {
           const val = draft[s.key];
           return (
