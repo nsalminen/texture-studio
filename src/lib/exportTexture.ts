@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, zipSync, type Zippable } from 'fflate';
 import { getImageBlob } from './db';
 import { blobToArrayBuffer } from './hash';
 import { bakeAdjustedBlob } from './imageAdjustments';
@@ -7,6 +7,7 @@ import { formatPhysicalScale } from './units';
 import type {
   ImageAdjustments,
   MaterialRecord,
+  MaterialSummary,
   MaterialVersionRecord,
   PhysicalScale,
   RenderHints,
@@ -215,4 +216,145 @@ export async function exportMaterialAsset(params: {
   });
   triggerBrowserDownload(skmBlob, filename);
   return filename;
+}
+
+export interface BundleMaterialInput {
+  materialName: string;
+  albedoBlob: Blob;
+  normalBlob?: Blob | null;
+  roughnessBlob?: Blob | null;
+  heightBlob?: Blob | null;
+  skmBlob?: Blob | null;
+  physicalScale?: PhysicalScale;
+  renderHints?: RenderHints;
+}
+
+/**
+ * Packs a selected group of materials into a single project-ready `.zip` archive where each
+ * material gets its own folder containing `.skm`, baked `_albedo.png`, any generated PBR maps,
+ * and `render-setup.txt` for SketchUp / Enscape / V-Ray.
+ */
+export async function buildMaterialsBundleZipBlob(
+  items: BundleMaterialInput[]
+): Promise<{ blob: Blob; filename: string; count: number }> {
+  const entries: Zippable = {};
+  const usedFolders = new Set<string>();
+
+  for (const item of items) {
+    const baseSlug = sanitizeSkmSlug(item.materialName);
+    let folder = baseSlug;
+    let suffix = 2;
+    while (usedFolders.has(folder)) {
+      folder = `${baseSlug}_${suffix}`;
+      suffix++;
+    }
+    usedFolders.add(folder);
+
+    entries[`${folder}/${baseSlug}_albedo.png`] = [
+      new Uint8Array(await blobToArrayBuffer(item.albedoBlob)),
+      { level: 0 },
+    ];
+    if (item.skmBlob) {
+      entries[`${folder}/${baseSlug}.skm`] = [
+        new Uint8Array(await blobToArrayBuffer(item.skmBlob)),
+        { level: 0 },
+      ];
+    }
+    if (item.normalBlob) {
+      entries[`${folder}/${baseSlug}_normal.png`] = [
+        new Uint8Array(await blobToArrayBuffer(item.normalBlob)),
+        { level: 0 },
+      ];
+    }
+    if (item.roughnessBlob) {
+      entries[`${folder}/${baseSlug}_roughness.png`] = [
+        new Uint8Array(await blobToArrayBuffer(item.roughnessBlob)),
+        { level: 0 },
+      ];
+    }
+    if (item.heightBlob) {
+      entries[`${folder}/${baseSlug}_height.png`] = [
+        new Uint8Array(await blobToArrayBuffer(item.heightBlob)),
+        { level: 0 },
+      ];
+    }
+
+    entries[`${folder}/render-setup.txt`] = [
+      strToU8(
+        buildRenderSetupTxt({
+          materialName: item.materialName,
+          slug: baseSlug,
+          hasSkm: Boolean(item.skmBlob),
+          hasNormal: Boolean(item.normalBlob),
+          hasRoughness: Boolean(item.roughnessBlob),
+          hasHeight: Boolean(item.heightBlob),
+          physicalScale: item.physicalScale,
+          renderHints: item.renderHints,
+        })
+      ),
+      { level: 6 },
+    ];
+  }
+
+  const zipped = zipSync(entries);
+  const copy = new Uint8Array(zipped.byteLength);
+  copy.set(zipped);
+
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  return {
+    blob: new Blob([copy], { type: 'application/zip' }),
+    filename: `texture-studio-materials-${dateStamp}.zip`,
+    count: items.length,
+  };
+}
+
+/** Exports a selected group of materials from the Library into one organized `.zip` bundle. */
+export async function exportSelectedMaterialsZip(
+  summaries: MaterialSummary[]
+): Promise<{ filename: string; count: number }> {
+  if (summaries.length === 0) {
+    throw new Error('Select at least one material to export.');
+  }
+
+  const bundleItems: BundleMaterialInput[] = [];
+  for (const summary of summaries) {
+    const { material, activeVersion } = summary;
+    const baseRec = summary.activeBlob ?? (await getImageBlob(activeVersion.baseBlobId));
+    if (!baseRec) continue;
+
+    const bakedAlbedo = await bakeAdjustedBlob(baseRec.blob, activeVersion.adjustments, 'image/png');
+    const [normalRec, roughnessRec, heightRec, skmBlob] = await Promise.all([
+      activeVersion.pbrMaps?.normalBlobId ? getImageBlob(activeVersion.pbrMaps.normalBlobId) : null,
+      activeVersion.pbrMaps?.roughnessBlobId
+        ? getImageBlob(activeVersion.pbrMaps.roughnessBlobId)
+        : null,
+      activeVersion.pbrMaps?.heightBlobId ? getImageBlob(activeVersion.pbrMaps.heightBlobId) : null,
+      buildSketchUpSkmBlob({
+        materialName: material.name,
+        textureBlob: bakedAlbedo,
+        widthCm: material.metadata.physicalScale.widthCm,
+        heightCm: material.metadata.physicalScale.heightCm,
+        primaryHex: material.metadata.dominantHexes[0],
+      }),
+    ]);
+
+    bundleItems.push({
+      materialName: material.name,
+      albedoBlob: bakedAlbedo,
+      normalBlob: normalRec?.blob,
+      roughnessBlob: roughnessRec?.blob,
+      heightBlob: heightRec?.blob,
+      skmBlob,
+      physicalScale: material.metadata.physicalScale,
+      renderHints: material.metadata.renderHints,
+    });
+  }
+
+  if (bundleItems.length === 0) {
+    throw new Error('No texture files found for the selected materials.');
+  }
+
+  const { blob, filename, count } = await buildMaterialsBundleZipBlob(bundleItems);
+  triggerBrowserDownload(blob, filename);
+  return { filename, count };
 }

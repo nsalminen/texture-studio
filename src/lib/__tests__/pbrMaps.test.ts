@@ -1,7 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MATERIAL_METADATA, type MaterialRecord } from '../../types/material';
-import { buildPbrPackZipBlob } from '../exportTexture';
+import { buildMaterialsBundleZipBlob, buildPbrPackZipBlob } from '../exportTexture';
 import { blobToArrayBuffer } from '../hash';
 import {
   buildPbrMapPrompt,
@@ -230,5 +230,37 @@ describe('PBR map suite prompting, pixel normalization & zip packing', () => {
     expect(setupTxt).toContain('glazed_sage_ceramic_tile.skm');
     expect(setupTxt).toContain('Linear / Raw');
     expect(setupTxt).toContain('OpenGL +Y');
+  });
+
+  it('bundles multiple selected materials into clean per-material folders with unique slugs', async () => {
+    const bundle = await buildMaterialsBundleZipBlob([
+      {
+        materialName: 'White Oak Plank',
+        albedoBlob: new Blob(['oak1'], { type: 'image/png' }),
+        normalBlob: new Blob(['oak1-n'], { type: 'image/png' }),
+        skmBlob: new Blob(['oak1-skm'], { type: 'application/octet-stream' }),
+        physicalScale: { widthCm: 100, heightCm: 100 },
+      },
+      {
+        materialName: 'White Oak Plank',
+        albedoBlob: new Blob(['oak2'], { type: 'image/png' }),
+        skmBlob: new Blob(['oak2-skm'], { type: 'application/octet-stream' }),
+        physicalScale: { widthCm: 120, heightCm: 60 },
+      },
+    ]);
+
+    expect(bundle.count).toBe(2);
+    expect(bundle.filename).toMatch(/^texture-studio-materials-\d{4}-\d{2}-\d{2}\.zip$/);
+
+    const files = unzipSync(new Uint8Array(await blobToArrayBuffer(bundle.blob)));
+    expect(Object.keys(files).sort()).toEqual([
+      'white_oak_plank/render-setup.txt',
+      'white_oak_plank/white_oak_plank.skm',
+      'white_oak_plank/white_oak_plank_albedo.png',
+      'white_oak_plank/white_oak_plank_normal.png',
+      'white_oak_plank_2/render-setup.txt',
+      'white_oak_plank_2/white_oak_plank.skm',
+      'white_oak_plank_2/white_oak_plank_albedo.png',
+    ]);
   });
 });

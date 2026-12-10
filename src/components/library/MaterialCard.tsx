@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Copy, Grid3X3, Image as ImageIcon, Star, Trash2 } from 'lucide-react';
+import { Check, Copy, Grid3X3, Image as ImageIcon, Star, Trash2 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { adjustmentsToPreviewCssFilter } from '../../lib/imageAdjustments';
@@ -10,6 +10,9 @@ import type { MeasurementUnit } from '../../types/settings';
 interface MaterialCardProps {
   summary: MaterialSummary;
   preferredUnit: MeasurementUnit;
+  selectionMode?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (materialId: string) => void;
   onSelect: (materialId: string) => void;
   onDuplicate: (materialId: string) => void;
   onToggleFavorite: (materialId: string, favorite: boolean) => void;
@@ -19,6 +22,9 @@ interface MaterialCardProps {
 export function MaterialCard({
   summary,
   preferredUnit,
+  selectionMode = false,
+  selected = false,
+  onToggleSelect,
   onSelect,
   onDuplicate,
   onToggleFavorite,
@@ -35,18 +41,31 @@ export function MaterialCard({
   const filterCss = adjustmentsToPreviewCssFilter(activeVersion.adjustments);
   const primaryHex = material.metadata.dominantHexes[0] ?? '#D6D3CD';
 
+  const handleCardClick = () => {
+    if (selectionMode && onToggleSelect) {
+      onToggleSelect(material.id);
+    } else {
+      onSelect(material.id);
+    }
+  };
+
   return (
     <article
-      onClick={() => onSelect(material.id)}
+      onClick={handleCardClick}
       role="button"
       tabIndex={0}
+      aria-pressed={selectionMode ? selected : undefined}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onSelect(material.id);
+          handleCardClick();
         }
       }}
-      className="group flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white transition-all hover:border-[#141414]"
+      className={`group flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-white transition-all ${
+        selectionMode && selected
+          ? 'border-[#141414] ring-1 ring-[#141414]'
+          : 'border-[#eaeae7] hover:border-[#141414]'
+      }`}
     >
       {/* Swatch Thumbnail */}
       <div className="relative aspect-square w-full overflow-hidden bg-[#f4f4f2]">
@@ -75,69 +94,85 @@ export function MaterialCard({
           </div>
         )}
 
-        {/* Top-Left Badges */}
+        {/* Top-Left Selection Checkbox OR Badges */}
         <div className="absolute top-2 left-2 flex items-center gap-1">
-          {activeVersion.generationParams.seamless && (
-            <span className="rounded-full bg-white/92 px-2 py-0.5 text-[10px] font-medium text-[#141414] shadow-xs backdrop-blur-xs">
-              {t.generate.seamlessBadge}
+          {selectionMode ? (
+            <span
+              className={`flex h-5 w-5 items-center justify-center rounded-full border transition-colors ${
+                selected
+                  ? 'border-[#141414] bg-[#141414] text-white shadow-xs'
+                  : 'border-[#141414]/45 bg-white/90 text-transparent backdrop-blur-xs'
+              }`}
+            >
+              <Check className="h-3 w-3" strokeWidth={2.5} />
             </span>
-          )}
-          {versionCount > 1 && (
-            <span className="rounded-full bg-[#141414]/85 px-1.5 py-0.5 text-[10px] font-medium text-white tabular-nums backdrop-blur-xs">
-              v{activeVersion.versionNumber}
-            </span>
+          ) : (
+            <>
+              {activeVersion.generationParams.seamless && (
+                <span className="rounded-full bg-white/92 px-2 py-0.5 text-[10px] font-medium text-[#141414] shadow-xs backdrop-blur-xs">
+                  {t.generate.seamlessBadge}
+                </span>
+              )}
+              {versionCount > 1 && (
+                <span className="rounded-full bg-[#141414]/85 px-1.5 py-0.5 text-[10px] font-medium text-white tabular-nums backdrop-blur-xs">
+                  v{activeVersion.versionNumber}
+                </span>
+              )}
+            </>
           )}
         </div>
 
-        {/* Top-Right Hover Actions */}
-        <div
-          className="absolute top-2 right-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            onClick={() => setTilePeek((v) => !v)}
-            title={tilePeek ? t.library.tilePeekShowSingle : t.library.tilePeekShowTiled}
-            className={`rounded-md p-1.5 shadow-xs backdrop-blur-xs transition-colors ${
-              tilePeek
-                ? 'bg-[#141414] text-white'
-                : 'bg-white/92 text-[#5c5c58] hover:text-[#141414]'
-            }`}
+        {/* Top-Right Hover Actions (hidden while selecting cards for group export) */}
+        {!selectionMode && (
+          <div
+            className="absolute top-2 right-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
+            onClick={(e) => e.stopPropagation()}
           >
-            <Grid3X3 className="h-3.5 w-3.5" strokeWidth={1.6} />
-          </button>
+            <button
+              type="button"
+              onClick={() => setTilePeek((v) => !v)}
+              title={tilePeek ? t.library.tilePeekShowSingle : t.library.tilePeekShowTiled}
+              className={`rounded-md p-1.5 shadow-xs backdrop-blur-xs transition-colors ${
+                tilePeek
+                  ? 'bg-[#141414] text-white'
+                  : 'bg-white/92 text-[#5c5c58] hover:text-[#141414]'
+              }`}
+            >
+              <Grid3X3 className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onToggleFavorite(material.id, !material.favorite)}
-            title={material.favorite ? t.library.favoriteRemove : t.library.favoriteAdd}
-            className="rounded-md bg-white/92 p-1.5 text-[#5c5c58] shadow-xs backdrop-blur-xs transition-colors hover:text-[#141414]"
-          >
-            <Star
-              className="h-3.5 w-3.5"
-              strokeWidth={1.6}
-              fill={material.favorite ? '#141414' : 'none'}
-            />
-          </button>
+            <button
+              type="button"
+              onClick={() => onToggleFavorite(material.id, !material.favorite)}
+              title={material.favorite ? t.library.favoriteRemove : t.library.favoriteAdd}
+              className="rounded-md bg-white/92 p-1.5 text-[#5c5c58] shadow-xs backdrop-blur-xs transition-colors hover:text-[#141414]"
+            >
+              <Star
+                className="h-3.5 w-3.5"
+                strokeWidth={1.6}
+                fill={material.favorite ? '#141414' : 'none'}
+              />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onDuplicate(material.id)}
-            title={t.library.duplicateTooltip}
-            className="rounded-md bg-white/92 p-1.5 text-[#5c5c58] shadow-xs backdrop-blur-xs transition-colors hover:text-[#141414]"
-          >
-            <Copy className="h-3.5 w-3.5" strokeWidth={1.6} />
-          </button>
+            <button
+              type="button"
+              onClick={() => onDuplicate(material.id)}
+              title={t.library.duplicateTooltip}
+              className="rounded-md bg-white/92 p-1.5 text-[#5c5c58] shadow-xs backdrop-blur-xs transition-colors hover:text-[#141414]"
+            >
+              <Copy className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onDelete(material.id)}
-            title={t.library.deleteTooltip}
-            className="rounded-md bg-white/92 p-1.5 text-[#5c5c58] shadow-xs backdrop-blur-xs transition-colors hover:text-red-600"
-          >
-            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => onDelete(material.id)}
+              title={t.library.deleteTooltip}
+              className="rounded-md bg-white/92 p-1.5 text-[#5c5c58] shadow-xs backdrop-blur-xs transition-colors hover:text-red-600"
+            >
+              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </button>
+          </div>
+        )}
 
         {/* Always-visible favorite star */}
         {material.favorite && (

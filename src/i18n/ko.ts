@@ -35,6 +35,24 @@ export const koMessages: Messages = {
     thinkingMedium: '균형',
     thinkingHigh: '최대 정밀',
     thinkingUnsupportedNote: 'Nano Banana 3 · 2.1 전용',
+    migrationTitle: '라이브러리 백업 · 기기 이전',
+    migrationDesc:
+      '모든 재질, 버전 기록, PBR 맵 및 원본 레퍼런스 사진을 하나의 백업 파일로 내보내거나 다른 기기에서 복원합니다.',
+    exportBackupBtn: '전체 데이터 내보내기 (.zip)',
+    importBackupBtn: '백업 가져오기 (.zip)',
+    exportingBackup: '내보내는 중…',
+    importingBackup: '가져오는 중…',
+    exportedBackupNotice: (count) => `전체 백업 저장 완료 (재질 ${count}개)`,
+    importedBackupNotice: (imported, skipped) => {
+      if (imported === 0 && skipped > 0) {
+        return `선택한 백업의 재질 ${skipped}개가 이미 라이브러리에 있습니다`;
+      }
+      if (skipped > 0) {
+        return `새 재질 ${imported}개를 복원했습니다 (${skipped}개는 이미 있음)`;
+      }
+      return `재질 ${imported}개를 복원했습니다`;
+    },
+    importBackupError: '올바른 Texture Studio 백업 파일(.zip)을 선택해 주세요.',
     cancel: '취소',
     save: '저장',
     modelDescriptions: {
@@ -141,23 +159,14 @@ export const koMessages: Messages = {
     emptyBody: '레퍼런스 사진에서 표면을 추출해 나만의 재질 라이브러리를 구성해 보세요.',
     sampleFirst: '첫 표면 추출하기',
     importSwatch: '스와치 가져오기',
-    importAll: '전체 가져오기',
-    exportAll: '전체 내보내기',
-    importAllTooltip: 'Texture Studio 백업 파일(.zip)에서 전체 재질을 가져오거나 병합합니다',
-    exportAllTooltip: '라이브러리 전체를 하나의 백업 파일(.zip)로 저장합니다',
-    exportingAll: '내보내는 중…',
-    importingAll: '가져오는 중…',
-    exportedAllNotice: (count) => `재질 ${count}개를 백업 파일로 저장했습니다`,
-    importedAllNotice: (imported, skipped) => {
-      if (imported === 0 && skipped > 0) {
-        return `선택한 백업의 재질 ${skipped}개가 이미 라이브러리에 있습니다`;
-      }
-      if (skipped > 0) {
-        return `새 재질 ${imported}개를 가져왔습니다 (${skipped}개는 이미 있음)`;
-      }
-      return `재질 ${imported}개를 가져왔습니다`;
-    },
-    importAllError: '올바른 Texture Studio 라이브러리 백업(.zip) 파일을 선택해 주세요.',
+    selectBtn: '선택',
+    selectAllBtn: '전체 선택',
+    deselectAllBtn: '선택 해제',
+    selectedCount: (n) => `${n}개 선택됨`,
+    exportSelectedBtn: (n) => (n > 0 ? `내보내기 (${n})` : '내보내기'),
+    exportingSelected: '내보내는 중…',
+    exportedSelectedNotice: (n) => `재질 ${n}개를 패키지로 내보냈습니다 (.zip)`,
+    doneSelectingBtn: '완료',
     newMaterial: '새 재질',
     materialCount: (n) => `재질 ${n}개`,
     filteredCount: (shown, total) => `${total}개 중 ${shown}개 표시`,

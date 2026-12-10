@@ -36,6 +36,25 @@ export const enMessages: Messages = {
     thinkingMedium: 'Balanced',
     thinkingHigh: 'Maximum',
     thinkingUnsupportedNote: 'Nano Banana 3 & 2.1 only',
+    migrationTitle: 'Library Backup & Device Transfer',
+    migrationDesc:
+      'Export or restore your entire studio library—including materials, version history, PBR maps, and original reference photos.',
+    exportBackupBtn: 'Export All Data (.zip)',
+    importBackupBtn: 'Import Backup (.zip)',
+    exportingBackup: 'Exporting…',
+    importingBackup: 'Importing…',
+    exportedBackupNotice: (count) =>
+      `Backup exported (${count} ${count === 1 ? 'material' : 'materials'})`,
+    importedBackupNotice: (imported, skipped) => {
+      if (imported === 0 && skipped > 0) {
+        return `All ${skipped} ${skipped === 1 ? 'material is' : 'materials are'} already in your library`;
+      }
+      if (skipped > 0) {
+        return `Imported ${imported} new ${imported === 1 ? 'material' : 'materials'} (${skipped} already present)`;
+      }
+      return `Imported ${imported} ${imported === 1 ? 'material' : 'materials'}`;
+    },
+    importBackupError: 'Please choose a valid Texture Studio backup archive (.zip).',
     cancel: 'Cancel',
     save: 'Save',
     modelDescriptions: {
@@ -142,24 +161,15 @@ export const enMessages: Messages = {
     emptyBody: 'Sample any surface from a reference photo to build your material library.',
     sampleFirst: 'Sample a Surface',
     importSwatch: 'Import Swatch',
-    importAll: 'Import All',
-    exportAll: 'Export All',
-    importAllTooltip: 'Restore or merge materials from a Texture Studio backup (.zip)',
-    exportAllTooltip: 'Download your entire library as a single backup file (.zip)',
-    exportingAll: 'Exporting…',
-    importingAll: 'Importing…',
-    exportedAllNotice: (count) =>
-      `Exported ${count} ${count === 1 ? 'material' : 'materials'}`,
-    importedAllNotice: (imported, skipped) => {
-      if (imported === 0 && skipped > 0) {
-        return `All ${skipped} ${skipped === 1 ? 'material is' : 'materials are'} already in your library`;
-      }
-      if (skipped > 0) {
-        return `Imported ${imported} new ${imported === 1 ? 'material' : 'materials'} (${skipped} already in library)`;
-      }
-      return `Imported ${imported} ${imported === 1 ? 'material' : 'materials'}`;
-    },
-    importAllError: 'Please choose a valid Texture Studio library backup (.zip).',
+    selectBtn: 'Select',
+    selectAllBtn: 'Select All',
+    deselectAllBtn: 'Deselect All',
+    selectedCount: (n) => `${n} selected`,
+    exportSelectedBtn: (n) => (n > 0 ? `Export (${n})` : 'Export'),
+    exportingSelected: 'Exporting…',
+    exportedSelectedNotice: (n) =>
+      `Exported ${n} ${n === 1 ? 'material' : 'materials'} (.zip)`,
+    doneSelectingBtn: 'Done',
     newMaterial: 'New Material',
     materialCount: (n) => `${n} ${n === 1 ? 'Material' : 'Materials'}`,
     filteredCount: (shown, total) => `${shown} of ${total} Materials`,

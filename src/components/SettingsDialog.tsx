@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Check, Eye, EyeOff, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Download, Eye, EyeOff, FolderUp, X } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
+import type { LibraryImportSummary } from '../lib/db';
 import {
   NANO_BANANA_MODELS,
   RESOLUTION_TIERS,
@@ -17,7 +18,10 @@ interface SettingsDialogProps {
   onClose: () => void;
   settings: StudioSettings;
   hasServerApiKey: boolean;
+  hasBackupData: boolean;
   onSave: (next: StudioSettings) => void;
+  onExportBackup: () => Promise<{ filename: string; materialCount: number }>;
+  onImportBackup: (file: File) => Promise<LibraryImportSummary>;
 }
 
 export function SettingsDialog({
@@ -25,16 +29,27 @@ export function SettingsDialog({
   onClose,
   settings,
   hasServerApiKey,
+  hasBackupData,
   onSave,
+  onExportBackup,
+  onImportBackup,
 }: SettingsDialogProps) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<StudioSettings>(settings);
   const [showKey, setShowKey] = useState(false);
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
+  const [isImportingBackup, setIsImportingBackup] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (open) {
       setDraft(settings);
       setShowKey(false);
+      setBackupNotice(null);
     }
   }, [open, settings]);
 
@@ -53,6 +68,40 @@ export function SettingsDialog({
     e.preventDefault();
     onSave(draft);
     onClose();
+  };
+
+  const handleExportBackup = async () => {
+    if (isExportingBackup || !hasBackupData) return;
+    setIsExportingBackup(true);
+    setBackupNotice(null);
+    try {
+      const res = await onExportBackup();
+      setBackupNotice({ kind: 'success', text: t.settings.exportedBackupNotice(res.materialCount) });
+    } catch (err) {
+      setBackupNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Export failed.',
+      });
+    } finally {
+      setIsExportingBackup(false);
+    }
+  };
+
+  const handleImportBackup = async (file: File) => {
+    if (isImportingBackup) return;
+    setIsImportingBackup(true);
+    setBackupNotice(null);
+    try {
+      const res = await onImportBackup(file);
+      setBackupNotice({
+        kind: 'success',
+        text: t.settings.importedBackupNotice(res.importedMaterials, res.skippedMaterials),
+      });
+    } catch {
+      setBackupNotice({ kind: 'error', text: t.settings.importBackupError });
+    } finally {
+      setIsImportingBackup(false);
+    }
   };
 
   return (
@@ -305,6 +354,57 @@ export function SettingsDialog({
                 ))}
               </div>
             </div>
+          </div>
+
+          {/* Full Library Backup & Device Transfer */}
+          <div className="border-t border-[#eaeae7] pt-3.5">
+            <p className="text-[11.5px] font-medium text-[#141414]">{t.settings.migrationTitle}</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-[#8a8a84]">
+              {t.settings.migrationDesc}
+            </p>
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                disabled={!hasBackupData || isExportingBackup}
+                onClick={() => void handleExportBackup()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-3 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Download className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
+                {isExportingBackup ? t.settings.exportingBackup : t.settings.exportBackupBtn}
+              </button>
+              <button
+                type="button"
+                disabled={isImportingBackup}
+                onClick={() => backupInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-3 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <FolderUp className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
+                {isImportingBackup ? t.settings.importingBackup : t.settings.importBackupBtn}
+              </button>
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept=".zip,application/zip"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleImportBackup(f);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+            {backupNotice && (
+              <p
+                role="status"
+                className={`mt-2 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium ${
+                  backupNotice.kind === 'error'
+                    ? 'border-red-200 bg-red-50 text-red-700'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                }`}
+              >
+                {backupNotice.text}
+              </p>
+            )}
           </div>
         </div>
 

@@ -16,6 +16,7 @@ import {
   listSourceImages,
   updateMaterial,
 } from './lib/db';
+import { exportSelectedMaterialsZip } from './lib/exportTexture';
 import { exportAllLibraryToZip, importLibraryArchiveZip } from './lib/libraryArchive';
 import { generateNewMaterial, iterateMaterialVersion } from './lib/nanoBananaClient';
 import { fetchServerConfig, loadSettings, saveSettings } from './lib/settings';
@@ -342,12 +343,7 @@ export function App() {
             onToggleFavorite={handleToggleFavorite}
             onDeleteMaterial={handleDeleteMaterial}
             onImportSwatch={(file) => void handleImportSwatch(file)}
-            onExportAll={() => exportAllLibraryToZip()}
-            onImportAll={async (file) => {
-              const summary = await importLibraryArchiveZip(file);
-              await refreshData();
-              return summary;
-            }}
+            onExportSelected={(selected) => exportSelectedMaterialsZip(selected)}
             onGoToCreate={() => setActiveTab('create')}
             onOpenSourceInCreate={handleOpenSourceInCreate}
           />
@@ -359,7 +355,14 @@ export function App() {
           onClose={() => setSettingsOpen(false)}
           settings={settings}
           hasServerApiKey={hasServerApiKey}
+          hasBackupData={materialSummaries.length > 0 || sourceImages.length > 0}
           onSave={handleSaveSettings}
+          onExportBackup={() => exportAllLibraryToZip()}
+          onImportBackup={async (file) => {
+            const summary = await importLibraryArchiveZip(file);
+            await refreshData();
+            return summary;
+          }}
         />
       </div>
     </I18nProvider>

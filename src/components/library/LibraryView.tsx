@@ -1,9 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
-import { Download, FolderUp, PlusSquare, Upload } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CheckSquare, Download, PlusSquare, Upload, X } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import type { Messages } from '../../i18n/types';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
-import type { LibraryImportSummary } from '../../lib/db';
 import type { MaterialSummary } from '../../types/material';
 import type { MeasurementUnit } from '../../types/settings';
 import {
@@ -21,8 +20,7 @@ interface LibraryViewProps {
   onToggleFavorite: (materialId: string, favorite: boolean) => void;
   onDeleteMaterial: (materialId: string) => void;
   onImportSwatch: (file: File) => void;
-  onExportAll: () => Promise<{ filename: string; materialCount: number }>;
-  onImportAll: (file: File) => Promise<LibraryImportSummary>;
+  onExportSelected: (summaries: MaterialSummary[]) => Promise<{ filename: string; count: number }>;
   onGoToCreate: () => void;
   onOpenSourceInCreate?: (sourceImageId: string) => void;
 }
@@ -61,57 +59,53 @@ export function LibraryView({
   onToggleFavorite,
   onDeleteMaterial,
   onImportSwatch,
-  onExportAll,
-  onImportAll,
+  onExportSelected,
   onGoToCreate,
   onOpenSourceInCreate,
 }: LibraryViewProps) {
   const { t } = useI18n();
   const [filters, setFilters] = useState<LibraryFilters>(DEFAULT_LIBRARY_FILTERS);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  const [isExportingAll, setIsExportingAll] = useState(false);
-  const [isImportingAll, setIsImportingAll] = useState(false);
-  const [archiveNotice, setArchiveNotice] = useState<{
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [isExportingSelected, setIsExportingSelected] = useState(false);
+  const [exportNotice, setExportNotice] = useState<{
     kind: 'success' | 'error';
     text: string;
   } | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
-  const importAllInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!selectionMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectionMode(false);
+        setSelectedIds(new Set());
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectionMode]);
 
   const showNotice = (kind: 'success' | 'error', text: string) => {
-    setArchiveNotice({ kind, text });
+    setExportNotice({ kind, text });
     window.setTimeout(() => {
-      setArchiveNotice((cur) => (cur?.text === text ? null : cur));
+      setExportNotice((cur) => (cur?.text === text ? null : cur));
     }, 3500);
   };
 
-  const handleExportAllClick = async () => {
-    if (isExportingAll || items.length === 0) return;
-    setIsExportingAll(true);
-    try {
-      const res = await onExportAll();
-      showNotice('success', t.library.exportedAllNotice(res.materialCount));
-    } catch (err) {
-      showNotice('error', err instanceof Error ? err.message : 'Export failed.');
-    } finally {
-      setIsExportingAll(false);
-    }
+  const toggleSelected = (materialId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(materialId)) next.delete(materialId);
+      else next.add(materialId);
+      return next;
+    });
   };
 
-  const handleImportAllFile = async (file: File) => {
-    if (isImportingAll) return;
-    setIsImportingAll(true);
-    try {
-      const summary = await onImportAll(file);
-      showNotice(
-        'success',
-        t.library.importedAllNotice(summary.importedMaterials, summary.skippedMaterials)
-      );
-    } catch {
-      showNotice('error', t.library.importAllError);
-    } finally {
-      setIsImportingAll(false);
-    }
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
   };
 
   const filtered = useMemo(() => {
@@ -213,29 +207,7 @@ export function LibraryView({
             <Upload className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
             {t.library.importSwatch}
           </button>
-          <button
-            type="button"
-            disabled={isImportingAll}
-            onClick={() => importAllInputRef.current?.click()}
-            title={t.library.importAllTooltip}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-3.5 py-2 text-[12.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] disabled:opacity-50"
-          >
-            <FolderUp className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
-            {isImportingAll ? t.library.importingAll : t.library.importAll}
-          </button>
         </div>
-        {archiveNotice && (
-          <p
-            role="status"
-            className={`mt-4 rounded-full border px-3 py-1 text-[11.5px] font-medium ${
-              archiveNotice.kind === 'error'
-                ? 'border-red-200 bg-red-50 text-red-700'
-                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-            }`}
-          >
-            {archiveNotice.text}
-          </p>
-        )}
         <input
           ref={importInputRef}
           type="file"
@@ -247,20 +219,43 @@ export function LibraryView({
             e.target.value = '';
           }}
         />
-        <input
-          ref={importAllInputRef}
-          type="file"
-          accept=".zip,application/zip"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void handleImportAllFile(f);
-            e.target.value = '';
-          }}
-        />
       </section>
     );
   }
+
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((item) => selectedIds.has(item.material.id));
+  const selectedSummaries = items.filter((item) => selectedIds.has(item.material.id));
+
+  const handleToggleSelectAllFiltered = () => {
+    if (allFilteredSelected) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const item of filtered) next.delete(item.material.id);
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const item of filtered) next.add(item.material.id);
+        return next;
+      });
+    }
+  };
+
+  const handleExportSelectedClick = async () => {
+    if (isExportingSelected || selectedSummaries.length === 0) return;
+    setIsExportingSelected(true);
+    try {
+      const res = await onExportSelected(selectedSummaries);
+      showNotice('success', t.library.exportedSelectedNotice(res.count));
+      exitSelectionMode();
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Export failed.');
+    } finally {
+      setIsExportingSelected(false);
+    }
+  };
 
   return (
     <div className="flex flex-1 flex-col gap-4">
@@ -278,55 +273,80 @@ export function LibraryView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {archiveNotice && (
+          {exportNotice && (
             <span
               role="status"
               className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium ${
-                archiveNotice.kind === 'error'
+                exportNotice.kind === 'error'
                   ? 'border-red-200 bg-red-50 text-red-700'
                   : 'border-emerald-200 bg-emerald-50 text-emerald-800'
               }`}
             >
-              {archiveNotice.text}
+              {exportNotice.text}
             </span>
           )}
-          <button
-            type="button"
-            disabled={isImportingAll}
-            onClick={() => importAllInputRef.current?.click()}
-            title={t.library.importAllTooltip}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414] disabled:opacity-50"
-          >
-            <FolderUp className="h-3.5 w-3.5" strokeWidth={1.6} />
-            {isImportingAll ? t.library.importingAll : t.library.importAll}
-          </button>
-          <button
-            type="button"
-            disabled={isExportingAll}
-            onClick={() => void handleExportAllClick()}
-            title={t.library.exportAllTooltip}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414] disabled:opacity-50"
-          >
-            <Download className="h-3.5 w-3.5" strokeWidth={1.6} />
-            {isExportingAll ? t.library.exportingAll : t.library.exportAll}
-          </button>
-          <span className="hidden h-4 w-[1px] bg-[#eaeae7] sm:inline-block" />
-          <button
-            type="button"
-            onClick={() => importInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9]"
-          >
-            <Upload className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
-            {t.library.importSwatch}
-          </button>
-          <button
-            type="button"
-            onClick={onGoToCreate}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#141414] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#2a2a28]"
-          >
-            <PlusSquare className="h-3.5 w-3.5" strokeWidth={1.6} />
-            {t.library.newMaterial}
-          </button>
+
+          {selectionMode ? (
+            <>
+              <span className="text-[12px] font-medium text-[#5c5c58] tabular-nums">
+                {t.library.selectedCount(selectedSummaries.length)}
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleSelectAllFiltered}
+                disabled={filtered.length === 0}
+                className="rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] disabled:opacity-45"
+              >
+                {allFilteredSelected ? t.library.deselectAllBtn : t.library.selectAllBtn}
+              </button>
+              <button
+                type="button"
+                disabled={isExportingSelected || selectedSummaries.length === 0}
+                onClick={() => void handleExportSelectedClick()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#141414] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#e6e6e3] disabled:text-[#8a8a84]"
+              >
+                <Download className="h-3.5 w-3.5" strokeWidth={1.6} />
+                {isExportingSelected
+                  ? t.library.exportingSelected
+                  : t.library.exportSelectedBtn(selectedSummaries.length)}
+              </button>
+              <button
+                type="button"
+                onClick={exitSelectionMode}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
+              >
+                <X className="h-3.5 w-3.5" strokeWidth={1.6} />
+                {t.library.doneSelectingBtn}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setSelectionMode(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
+              >
+                <CheckSquare className="h-3.5 w-3.5" strokeWidth={1.6} />
+                {t.library.selectBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9]"
+              >
+                <Upload className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
+                {t.library.importSwatch}
+              </button>
+              <button
+                type="button"
+                onClick={onGoToCreate}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#141414] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#2a2a28]"
+              >
+                <PlusSquare className="h-3.5 w-3.5" strokeWidth={1.6} />
+                {t.library.newMaterial}
+              </button>
+            </>
+          )}
           <input
             ref={importInputRef}
             type="file"
@@ -335,17 +355,6 @@ export function LibraryView({
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) onImportSwatch(f);
-              e.target.value = '';
-            }}
-          />
-          <input
-            ref={importAllInputRef}
-            type="file"
-            accept=".zip,application/zip"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void handleImportAllFile(f);
               e.target.value = '';
             }}
           />
@@ -412,6 +421,9 @@ export function LibraryView({
                       key={item.material.id}
                       summary={item}
                       preferredUnit={preferredUnit}
+                      selectionMode={selectionMode}
+                      selected={selectedIds.has(item.material.id)}
+                      onToggleSelect={toggleSelected}
                       onSelect={onSelectMaterial}
                       onDuplicate={onDuplicateMaterial}
                       onToggleFavorite={onToggleFavorite}
@@ -430,6 +442,9 @@ export function LibraryView({
               key={item.material.id}
               summary={item}
               preferredUnit={preferredUnit}
+              selectionMode={selectionMode}
+              selected={selectedIds.has(item.material.id)}
+              onToggleSelect={toggleSelected}
               onSelect={onSelectMaterial}
               onDuplicate={onDuplicateMaterial}
               onToggleFavorite={onToggleFavorite}
