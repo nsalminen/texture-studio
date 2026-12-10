@@ -1001,7 +1001,13 @@ export async function importLibrarySnapshot(
 ): Promise<LibraryImportSummary> {
   const db = await openDatabase();
   const tx = db.transaction(
-    [STORES.MATERIALS, STORES.VERSIONS, STORES.IMAGE_BLOBS, STORES.SOURCE_IMAGES],
+    [
+      STORES.MATERIALS,
+      STORES.VERSIONS,
+      STORES.IMAGE_BLOBS,
+      STORES.SOURCE_IMAGES,
+      STORES.TOMBSTONES,
+    ],
     'readwrite'
   );
 
@@ -1009,23 +1015,36 @@ export async function importLibrarySnapshot(
   const verStore = tx.objectStore(STORES.VERSIONS);
   const blobStore = tx.objectStore(STORES.IMAGE_BLOBS);
   const sourceStore = tx.objectStore(STORES.SOURCE_IMAGES);
+  const tombStore = tx.objectStore(STORES.TOMBSTONES);
 
-  const [existingMats, existingVers, existingBlobs, existingSources] = await Promise.all([
-    reqToPromise<MaterialRecord[]>(matStore.getAll()),
-    reqToPromise<MaterialVersionRecord[]>(verStore.getAll()),
-    reqToPromise<ImageBlobRecord[]>(blobStore.getAll()),
-    reqToPromise<SourceImageRecord[]>(sourceStore.getAll()),
-  ]);
+  const [existingMats, existingVers, existingBlobs, existingSources, existingTombs] =
+    await Promise.all([
+      reqToPromise<MaterialRecord[]>(matStore.getAll()),
+      reqToPromise<MaterialVersionRecord[]>(verStore.getAll()),
+      reqToPromise<ImageBlobRecord[]>(blobStore.getAll()),
+      reqToPromise<SourceImageRecord[]>(sourceStore.getAll()),
+      reqToPromise<TombstoneRecord[]>(tombStore.getAll()),
+    ]);
 
   const matIds = new Set(existingMats.map((m) => m.id));
   const verIds = new Set(existingVers.map((v) => v.id));
   const blobIds = new Set(existingBlobs.map((b) => b.id));
   const sourceIds = new Set(existingSources.map((s) => s.id));
+  const tombMap = new Map(existingTombs.map((t) => [t.key, t]));
+  const now = Date.now();
 
   let importedSources = 0;
   for (const src of snapshot.sourceImages) {
     if (!sourceIds.has(src.id)) {
-      sourceStore.put(src);
+      const srcTombKey = makeTombstoneKey('source', src.id);
+      const srcTomb = tombMap.get(srcTombKey);
+      const resolvedSrc: SourceImageRecord = srcTomb
+        ? { ...src, createdAt: Math.max(src.createdAt, srcTomb.deletedAt + 1, now) }
+        : src;
+      if (srcTomb) {
+        tombStore.delete(srcTombKey);
+      }
+      sourceStore.put(resolvedSrc);
       sourceIds.add(src.id);
       importedSources++;
     }
@@ -1043,7 +1062,20 @@ export async function importLibrarySnapshot(
   for (const ver of snapshot.versions) {
     if (!blobIds.has(ver.baseBlobId)) continue;
     if (!verIds.has(ver.id)) {
-      verStore.put(ver);
+      const verTombKey = makeTombstoneKey('version', ver.id);
+      const matTombKey = makeTombstoneKey('material', ver.materialId);
+      const verTomb = tombMap.get(verTombKey);
+      const matTomb = tombMap.get(matTombKey);
+      const maxTombAt = Math.max(verTomb?.deletedAt ?? -1, matTomb?.deletedAt ?? -1);
+      const currentVerTs = ver.updatedAt ?? ver.createdAt;
+      const resolvedVer: MaterialVersionRecord =
+        maxTombAt >= 0
+          ? { ...ver, updatedAt: Math.max(currentVerTs, maxTombAt + 1, now) }
+          : ver;
+      if (verTomb) {
+        tombStore.delete(verTombKey);
+      }
+      verStore.put(resolvedVer);
       verIds.add(ver.id);
       importedVersions++;
     }
@@ -1062,11 +1094,20 @@ export async function importLibrarySnapshot(
     const matVers = importedVersionsByMat.get(mat.id) ?? [];
     if (matVers.length === 0) continue;
     const activeValid = matVers.some((v) => v.id === mat.activeVersionId);
+    const matTombKey = makeTombstoneKey('material', mat.id);
+    const matTomb = tombMap.get(matTombKey);
     const resolvedMat: MaterialRecord = {
       ...mat,
-      sourceImageId: mat.sourceImageId && sourceIds.has(mat.sourceImageId) ? mat.sourceImageId : null,
+      sourceImageId:
+        mat.sourceImageId && sourceIds.has(mat.sourceImageId) ? mat.sourceImageId : null,
       activeVersionId: activeValid ? mat.activeVersionId : matVers[0].id,
+      ...(matTomb
+        ? { updatedAt: Math.max(mat.updatedAt, matTomb.deletedAt + 1, now) }
+        : {}),
     };
+    if (matTomb) {
+      tombStore.delete(matTombKey);
+    }
     matStore.put(resolvedMat);
     matIds.add(resolvedMat.id);
     importedMaterials++;

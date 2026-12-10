@@ -7,8 +7,10 @@ import {
   createMaterialWithVersion,
   deleteMaterial,
   deleteUnusedSourceImage,
+  exportLibrarySnapshot,
   getImageBlob,
   getMaterialVersions,
+  importLibrarySnapshot,
   listMaterialSummaries,
   listSourceImages,
   putSourceImage,
@@ -501,5 +503,53 @@ describe('Conflict-safe two-way Library Sync Engine', () => {
     const summaries = await listMaterialSummaries();
     expect(summaries[0].material.id).toBe(material.id);
     expect(summaries[0].material.name).toBe('Venetian Plaster');
+  });
+
+  it('allows explicitly restoring a previously deleted material from an older backup snapshot and syncs it back across devices', async () => {
+    const sharedFolder = new MemorySyncTarget();
+
+    // 1. Device A creates a material with a source photo, takes a backup snapshot, and syncs
+    const { record: src } = await putSourceImage({
+      blob: makePngBlob(801, 640, 480),
+      width: 640,
+      height: 480,
+      label: 'bedroom-linen.png',
+    });
+    const { material } = await createMaterialWithVersion({
+      name: 'Belgian Flax Linen',
+      sourceImageId: src.id,
+      samplePoint: { x: 0.5, y: 0.5, sampledHex: '#D8CFC2' },
+      metadata: { ...DEFAULT_MATERIAL_METADATA, category: 'Fabric & Textile' },
+      textureBlob: makePngBlob(802, 1024, 1024),
+      generationParams: { width: 1024, height: 1024, seamless: true, model: 'gemini-nano-banana-3' },
+    });
+    const backupSnapshot = await exportLibrarySnapshot();
+    await runTwoWaySync(sharedFolder);
+
+    // 2. Device A deletes the material and syncs (creating tombstones locally & remotely)
+    await new Promise((r) => setTimeout(r, 10));
+    await deleteMaterial(material.id);
+    await runTwoWaySync(sharedFolder);
+    expect(await listMaterialSummaries()).toHaveLength(0);
+    expect(sharedFolder.files.has(`tombstones/mat_${material.id}.json`)).toBe(true);
+
+    // 3. Device A intentionally restores the older backup snapshot and syncs again
+    await new Promise((r) => setTimeout(r, 10));
+    const importSummary = await importLibrarySnapshot(backupSnapshot);
+    expect(importSummary.importedMaterials).toBe(1);
+
+    const postRestoreSync = await runTwoWaySync(sharedFolder);
+    expect(postRestoreSync.deletedLocalMaterials).toBe(0);
+    expect(postRestoreSync.pushedMaterials).toBe(1);
+    expect(await listMaterialSummaries()).toHaveLength(1);
+
+    // 4. Device B syncs and receives the restored material & source photo cleanly
+    await switchToDeviceDb('deviceB-restored');
+    await runTwoWaySync(sharedFolder);
+    const bSummaries = await listMaterialSummaries();
+    expect(bSummaries).toHaveLength(1);
+    expect(bSummaries[0].material.id).toBe(material.id);
+    expect(bSummaries[0].material.name).toBe('Belgian Flax Linen');
+    expect(bSummaries[0].sourceImage?.label).toBe('bedroom-linen.png');
   });
 });
