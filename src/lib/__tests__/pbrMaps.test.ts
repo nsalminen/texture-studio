@@ -1,4 +1,4 @@
-import { unzipSync } from 'fflate';
+import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MATERIAL_METADATA, type MaterialRecord } from '../../types/material';
 import { buildPbrPackZipBlob } from '../exportTexture';
@@ -204,22 +204,31 @@ describe('PBR map suite prompting, pixel normalization & zip packing', () => {
     expect(data[6]).toBe(255);
   });
 
-  it('packs Albedo + generated PBR maps into a valid V-Ray / Enscape zip archive', async () => {
+  it('packs Albedo + generated PBR maps + .skm + render-setup.txt into a valid All-in-One zip archive', async () => {
     const zipBlob = await buildPbrPackZipBlob({
       materialName: 'Glazed Sage Ceramic Tile',
       albedoBlob: new Blob(['albedo'], { type: 'image/png' }),
       normalBlob: new Blob(['normal'], { type: 'image/png' }),
       roughnessBlob: new Blob(['roughness'], { type: 'image/png' }),
       heightBlob: new Blob(['height'], { type: 'image/png' }),
+      skmBlob: new Blob(['skm-bytes'], { type: 'application/octet-stream' }),
+      physicalScale: { widthCm: 60, heightCm: 60 },
+      renderHints: { roughness: 0.2, reflectivity: 'High', bumpStrength: 'Subtle' },
     });
 
     const bytes = new Uint8Array(await blobToArrayBuffer(zipBlob));
     const files = unzipSync(bytes);
     expect(Object.keys(files).sort()).toEqual([
+      'glazed_sage_ceramic_tile.skm',
       'glazed_sage_ceramic_tile_albedo.png',
       'glazed_sage_ceramic_tile_height.png',
       'glazed_sage_ceramic_tile_normal.png',
       'glazed_sage_ceramic_tile_roughness.png',
+      'render-setup.txt',
     ]);
+    const setupTxt = strFromU8(files['render-setup.txt']);
+    expect(setupTxt).toContain('glazed_sage_ceramic_tile.skm');
+    expect(setupTxt).toContain('Linear / Raw');
+    expect(setupTxt).toContain('OpenGL +Y');
   });
 });

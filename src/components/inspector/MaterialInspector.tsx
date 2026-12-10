@@ -670,6 +670,7 @@ export function MaterialInspector({
               pbrTick={pbrTick}
               renderTick={renderTick}
               initialRoughness={material.metadata.renderHints.roughness}
+              physicalScale={material.metadata.physicalScale}
             />
           )}
 

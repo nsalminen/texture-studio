@@ -3,10 +3,12 @@ import { Box, Circle, Layers, Pause, Play, RotateCcw, Square } from 'lucide-reac
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { useI18n } from '../../i18n/I18nContext';
+import type { PhysicalScale } from '../../types/material';
 import type { PbrCanvasSet } from './SingleSwatchViewport';
 
 type PreviewGeometry = 'cube' | 'sphere' | 'plane';
 type LightingPreset = 'daylight' | 'warm' | 'overcast';
+type ReliefSource = 'normal' | 'height' | 'both';
 
 interface CubePreview3DProps {
   adjustedCanvas: HTMLCanvasElement | null;
@@ -14,6 +16,7 @@ interface CubePreview3DProps {
   pbrTick?: number;
   renderTick: number;
   initialRoughness: number;
+  physicalScale?: PhysicalScale;
 }
 
 const LIGHTING_PRESETS: Record<
@@ -79,6 +82,7 @@ export function CubePreview3D({
   pbrTick = 0,
   renderTick,
   initialRoughness,
+  physicalScale,
 }: CubePreview3DProps) {
   const { t } = useI18n();
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -88,14 +92,33 @@ export function CubePreview3D({
     Math.max(0.08, Math.min(0.96, initialRoughness))
   );
   const [pbrEnabled, setPbrEnabled] = useState(true);
+  const [reliefSource, setReliefSource] = useState<ReliefSource>('both');
   const [normalStrength, setNormalStrength] = useState(0.6);
   const [lighting, setLighting] = useState<LightingPreset>('daylight');
   const [autoRotate, setAutoRotate] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
 
-  const hasAnyPbrMap = Boolean(
-    pbrCanvases?.normal || pbrCanvases?.roughness || pbrCanvases?.height
-  );
+  const hasNormalMap = Boolean(pbrCanvases?.normal);
+  const hasHeightMap = Boolean(pbrCanvases?.height);
+  const hasAnyPbrMap = Boolean(hasNormalMap || pbrCanvases?.roughness || hasHeightMap);
+  const activeRelief: ReliefSource =
+    hasNormalMap && hasHeightMap
+      ? reliefSource
+      : hasNormalMap
+        ? 'normal'
+        : hasHeightMap
+          ? 'height'
+          : 'normal';
+
+  // Compute true real-world aspect UV repeat so square tiles stay square on Wall & Sphere
+  // and rectangular planks/tiles preserve their widthCm / heightCm proportions
+  const tileAspect = physicalScale
+    ? Math.max(0.15, Math.min(6, physicalScale.widthCm / Math.max(1, physicalScale.heightCm)))
+    : 1;
+  const surfaceAspect =
+    geometryKind === 'plane' ? 2.55 / 1.95 : geometryKind === 'sphere' ? 2.0 : 1.0;
+  const repeatX = uvRepeat * (surfaceAspect / tileAspect);
+  const repeatY = uvRepeat;
 
   // Sync roughness when opening a different material
   useEffect(() => {
@@ -356,13 +379,13 @@ export function CubePreview3D({
       state.material.side = THREE.FrontSide;
       state.mesh.position.y = 0;
     } else if (geometryKind === 'sphere') {
-      // Subdivided sphere supports real Height vertex displacement without seam tearing
-      state.mesh.geometry = new THREE.SphereGeometry(1.18, 128, 96);
+      // High-density sphere prevents thin battens/beams from tenting into triangles during displacement
+      state.mesh.geometry = new THREE.SphereGeometry(1.18, 256, 160);
       state.material.side = THREE.FrontSide;
       state.mesh.position.y = 0;
     } else {
-      // Subdivided architectural wall plane supports crisp live Height displacement
-      state.mesh.geometry = new THREE.PlaneGeometry(2.55, 1.95, 128, 128);
+      // High-density 384×384 wall plane keeps narrow vertical beams flat-topped & architectural
+      state.mesh.geometry = new THREE.PlaneGeometry(2.55, 1.95, 384, 384);
       state.material.side = THREE.DoubleSide;
       state.mesh.position.y = 0;
     }
@@ -386,23 +409,40 @@ export function CubePreview3D({
     state.rimLight.intensity = preset.rimIntensity;
   }, [lighting]);
 
-  // Update surface roughness, normal relief & optional vertex displacement strength
+  // Update surface roughness, normal relief & repeat-damped vertex displacement strength
   useEffect(() => {
     const state = sceneRef.current;
     if (!state) return;
     // When roughnessMap is active, Three.js multiplies material.roughness * roughnessMap
     const usingRoughnessMap = Boolean(pbrEnabled && pbrCanvases?.roughness);
     const usingDisplacement = Boolean(
-      pbrEnabled && pbrCanvases?.height && geometryKind !== 'cube'
+      pbrEnabled &&
+        hasHeightMap &&
+        geometryKind !== 'cube' &&
+        (activeRelief === 'height' || activeRelief === 'both')
     );
+    const clampedDepth = Math.min(1.0, normalStrength);
+    const repeatDamping = 1 / Math.sqrt(Math.max(1, Math.max(repeatX, repeatY)));
+    const dispScale = usingDisplacement ? 0.028 * clampedDepth * repeatDamping : 0;
+
     state.material.roughness = usingRoughnessMap ? 1.0 : roughness;
     state.material.metalness = usingRoughnessMap ? 0.0 : roughness < 0.22 ? 0.12 : 0.02;
     state.material.normalScale.set(normalStrength, normalStrength);
-    state.material.bumpScale = 0.03 * normalStrength;
-    state.material.displacementScale = usingDisplacement ? 0.055 * normalStrength : 0;
-    state.material.displacementBias = usingDisplacement ? -0.0275 * normalStrength : 0;
+    state.material.bumpScale = 0.035 * normalStrength;
+    state.material.displacementScale = dispScale;
+    state.material.displacementBias = -0.5 * dispScale;
     state.material.needsUpdate = true;
-  }, [roughness, normalStrength, pbrEnabled, pbrCanvases?.roughness, pbrCanvases?.height, geometryKind]);
+  }, [
+    roughness,
+    normalStrength,
+    pbrEnabled,
+    pbrCanvases?.roughness,
+    hasHeightMap,
+    geometryKind,
+    activeRelief,
+    repeatX,
+    repeatY,
+  ]);
 
   // Bind / refresh live PBR companion maps (Normal, Roughness, Height/Displacement) in linear color space
   useEffect(() => {
@@ -426,21 +466,28 @@ export function CubePreview3D({
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.anisotropy = maxAniso;
-        tex.repeat.set(uvRepeat, uvRepeat);
+        tex.repeat.set(repeatX, repeatY);
         tex.needsUpdate = true;
         return tex;
       }
-      currentTex.repeat.set(uvRepeat, uvRepeat);
+      currentTex.repeat.set(repeatX, repeatY);
       currentTex.needsUpdate = true;
       return currentTex;
     };
 
-    const useDisplacement = pbrEnabled && geometryKind !== 'cube' && Boolean(pbrCanvases?.height);
-    const useBumpFallback = pbrEnabled && !pbrCanvases?.normal && !useDisplacement;
+    const useNormal = pbrEnabled && hasNormalMap && (activeRelief === 'normal' || activeRelief === 'both');
+    const useDisplacement =
+      pbrEnabled &&
+      hasHeightMap &&
+      geometryKind !== 'cube' &&
+      (activeRelief === 'height' || activeRelief === 'both');
+    // When previewing Height-only mode, bind bumpMap alongside displacementMap so fragment shading
+    // also comes strictly from the Height map (matches Enscape Displacement mode honestly).
+    const useHeightBump = pbrEnabled && hasHeightMap && activeRelief === 'height';
 
-    state.normalTex = bindLinearMap(state.normalTex, pbrCanvases?.normal, pbrEnabled);
+    state.normalTex = bindLinearMap(state.normalTex, pbrCanvases?.normal, useNormal);
     state.roughnessTex = bindLinearMap(state.roughnessTex, pbrCanvases?.roughness, pbrEnabled);
-    state.bumpTex = bindLinearMap(state.bumpTex, pbrCanvases?.height, useBumpFallback);
+    state.bumpTex = bindLinearMap(state.bumpTex, pbrCanvases?.height, useHeightBump);
     state.displacementTex = bindLinearMap(
       state.displacementTex,
       pbrCanvases?.height,
@@ -452,9 +499,19 @@ export function CubePreview3D({
     state.material.bumpMap = state.bumpTex;
     state.material.displacementMap = state.displacementTex;
     state.material.needsUpdate = true;
-  }, [pbrCanvases, pbrEnabled, uvRepeat, pbrTick, geometryKind]);
+  }, [
+    pbrCanvases,
+    pbrEnabled,
+    hasNormalMap,
+    hasHeightMap,
+    activeRelief,
+    repeatX,
+    repeatY,
+    pbrTick,
+    geometryKind,
+  ]);
 
-  // Bind / refresh live adjusted canvas texture & UV repeat
+  // Bind / refresh live adjusted canvas texture & physical aspect UV repeat
   useEffect(() => {
     const state = sceneRef.current;
     if (!state || !adjustedCanvas) return;
@@ -471,9 +528,9 @@ export function CubePreview3D({
       state.material.needsUpdate = true;
     }
 
-    state.texture.repeat.set(uvRepeat, uvRepeat);
+    state.texture.repeat.set(repeatX, repeatY);
     state.texture.needsUpdate = true;
-  }, [adjustedCanvas, uvRepeat, renderTick]);
+  }, [adjustedCanvas, repeatX, repeatY, renderTick]);
 
   const handleResetOrbit = () => {
     const state = sceneRef.current;
@@ -506,8 +563,45 @@ export function CubePreview3D({
         {t.inspector.orbitHint}
       </div>
 
-      {/* Top-Right PBR Toggle, Turntable & Reset */}
+      {/* Top-Right Relief Source, PBR Toggle, Turntable & Reset */}
       <div className="absolute top-3 right-3.5 flex items-center gap-1.5">
+        {pbrEnabled && hasNormalMap && hasHeightMap && (
+          <div className="flex items-center rounded-md border border-[#eaeae7] bg-white/90 p-0.5 backdrop-blur-xs">
+            {(
+              [
+                {
+                  id: 'normal',
+                  label: t.inspector.reliefSourceNormal,
+                  title: t.inspector.reliefSourceNormalTitle,
+                },
+                {
+                  id: 'height',
+                  label: t.inspector.reliefSourceHeight,
+                  title: t.inspector.reliefSourceHeightTitle,
+                },
+                {
+                  id: 'both',
+                  label: t.inspector.reliefSourceBoth,
+                  title: t.inspector.reliefSourceBothTitle,
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setReliefSource(opt.id)}
+                title={opt.title}
+                className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                  reliefSource === opt.id
+                    ? 'bg-[#141414] text-white'
+                    : 'text-[#5c5c58] hover:text-[#141414]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
         {hasAnyPbrMap && (
           <button
             type="button"

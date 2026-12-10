@@ -229,6 +229,12 @@ export interface Messages {
     roughnessLabel: string;
     pbrMapsActive: string;
     pbrMapsOff: string;
+    reliefSourceNormal: string;
+    reliefSourceHeight: string;
+    reliefSourceBoth: string;
+    reliefSourceNormalTitle: string;
+    reliefSourceHeightTitle: string;
+    reliefSourceBothTitle: string;
     normalStrengthLabel: string;
     channelDiffuse: string;
     channelNormal: string;
