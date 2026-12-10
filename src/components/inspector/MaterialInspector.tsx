@@ -30,6 +30,7 @@ import {
   type CachedSourceRaster,
 } from '../../lib/imageAdjustments';
 import { iterateMaterialVersion } from '../../lib/nanoBananaClient';
+import { generatePbrMapsForVersion } from '../../lib/pbrGenerator';
 import {
   DEFAULT_ADJUSTMENTS,
   summarizeAdjustments,
@@ -38,12 +39,17 @@ import {
   type MaterialMetadata,
   type MaterialSummary,
   type MaterialVersionRecord,
+  type PbrMapType,
 } from '../../types/material';
 import type { StudioSettings } from '../../types/settings';
 import { AdjustmentPanel } from './AdjustmentPanel';
 import { CubePreview3D } from './CubePreview3D';
 import { MaterialSpecPanel } from './MaterialSpecPanel';
-import { SingleSwatchViewport } from './SingleSwatchViewport';
+import {
+  SingleSwatchViewport,
+  type PbrCanvasSet,
+  type SwatchChannel,
+} from './SingleSwatchViewport';
 import { TileCheckViewport } from './TileCheckViewport';
 import { VersionsSourcePanel } from './VersionsSourcePanel';
 
@@ -88,6 +94,15 @@ export function MaterialInspector({
   const [iterationStatus, setIterationStatus] = useState('');
   const [iterationError, setIterationError] = useState<string | null>(null);
 
+  const [isGeneratingPbr, setIsGeneratingPbr] = useState(false);
+  const [pbrStatuses, setPbrStatuses] = useState<
+    Partial<Record<PbrMapType, 'generating' | 'done' | 'error'>>
+  >({});
+  const [pbrError, setPbrError] = useState<string | null>(null);
+  const [swatchChannel, setSwatchChannel] = useState<SwatchChannel>('diffuse');
+  const [pbrCanvases, setPbrCanvases] = useState<PbrCanvasSet>({});
+  const [pbrTick, setPbrTick] = useState(0);
+
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
@@ -101,7 +116,47 @@ export function MaterialInspector({
 
   useEffect(() => {
     setDraftAdj({ ...activeVersion.adjustments });
+    setSwatchChannel('diffuse');
+    setPbrError(null);
+    setPbrStatuses({});
   }, [activeVersion.id, activeVersion.adjustments]);
+
+  // Decode attached PBR companion maps into preview canvases for Swatch & 3D Cube
+  useEffect(() => {
+    const refs = activeVersion.pbrMaps;
+    if (!refs || (!refs.normalBlobId && !refs.roughnessBlobId && !refs.heightBlobId)) {
+      setPbrCanvases({});
+      setPbrTick((n) => n + 1);
+      return;
+    }
+
+    let cancelled = false;
+    const decodeMap = async (blobId?: string): Promise<HTMLCanvasElement | null> => {
+      if (!blobId) return null;
+      const rec = await getImageBlob(blobId);
+      if (!rec) return null;
+      const decoded = await decodeBlobToRaster(rec.blob, 768);
+      return renderRasterToCanvas(decoded, DEFAULT_ADJUSTMENTS);
+    };
+
+    void Promise.all([
+      decodeMap(refs.normalBlobId),
+      decodeMap(refs.roughnessBlobId),
+      decodeMap(refs.heightBlobId),
+    ]).then(([normal, roughness, height]) => {
+      if (cancelled) return;
+      setPbrCanvases({ normal, roughness, height });
+      setPbrTick((n) => n + 1);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeVersion.pbrMaps?.normalBlobId,
+    activeVersion.pbrMaps?.roughnessBlobId,
+    activeVersion.pbrMaps?.heightBlobId,
+  ]);
 
   useEffect(() => {
     if (!exportMenuOpen) return;
@@ -239,6 +294,48 @@ export function MaterialInspector({
       setIterationStatus('');
     }
   };
+
+  const handleGeneratePbrMaps = async (mapTypes: PbrMapType[]) => {
+    setIsGeneratingPbr(true);
+    setPbrError(null);
+    setPbrStatuses({});
+    try {
+      await generatePbrMapsForVersion({
+        material,
+        version: activeVersion,
+        mapTypes,
+        settings,
+        hasServerApiKey,
+        onMapStatus: (mapType, state) => {
+          setPbrStatuses((prev) => ({ ...prev, [mapType]: state }));
+        },
+      });
+      await onDataMutated();
+      await refreshVersions();
+    } catch (err) {
+      setPbrError(err instanceof Error ? err.message : 'Failed to generate PBR maps.');
+    } finally {
+      setIsGeneratingPbr(false);
+    }
+  };
+
+  const handleInspectPbrChannel = (channel: PbrMapType) => {
+    setSwatchChannel(channel);
+    setViewportMode('swatch');
+  };
+
+  const pbrExportSummary = [
+    t.inspector.channelDiffuse,
+    ...(activeVersion.pbrMaps?.normalBlobId ? [t.inspector.channelNormal] : []),
+    ...(activeVersion.pbrMaps?.roughnessBlobId ? [t.inspector.channelRoughness] : []),
+    ...(activeVersion.pbrMaps?.heightBlobId ? [t.inspector.channelHeight] : []),
+  ].join(' + ');
+
+  const hasPbrMaps = Boolean(
+    activeVersion.pbrMaps?.normalBlobId ||
+      activeVersion.pbrMaps?.roughnessBlobId ||
+      activeVersion.pbrMaps?.heightBlobId
+  );
 
   const handleExport = async (format: ExportFormat) => {
     if (!activeBlob) return;
@@ -410,6 +507,20 @@ export function MaterialInspector({
                   </span>
                   <span className="text-[11px] text-[#8a8a84]">{t.inspector.exportSkmDesc}</span>
                 </button>
+                {hasPbrMaps && (
+                  <button
+                    type="button"
+                    onClick={() => void handleExport('pbr-zip')}
+                    className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#fafaf9]"
+                  >
+                    <span className="text-[12.5px] font-medium text-[#141414]">
+                      {t.inspector.exportPbrZipTitle}
+                    </span>
+                    <span className="text-[11px] text-[#8a8a84]">
+                      {t.inspector.exportPbrZipDesc(pbrExportSummary)}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -428,11 +539,14 @@ export function MaterialInspector({
             <SingleSwatchViewport
               originalCanvas={originalCanvasRef.current}
               adjustedCanvas={adjustedCanvasRef.current}
+              pbrCanvases={pbrCanvases}
+              activeChannel={swatchChannel}
+              onChannelChange={setSwatchChannel}
               adjustments={draftAdj}
               widthPx={activeVersion.generationParams.width}
               heightPx={activeVersion.generationParams.height}
               seamless={activeVersion.generationParams.seamless}
-              renderTick={renderTick}
+              renderTick={renderTick + pbrTick}
             />
           ) : viewportMode === 'tile' ? (
             <TileCheckViewport
@@ -455,6 +569,8 @@ export function MaterialInspector({
           ) : (
             <CubePreview3D
               adjustedCanvas={adjustedCanvasRef.current}
+              pbrCanvases={pbrCanvases}
+              pbrTick={pbrTick}
               renderTick={renderTick}
               initialRoughness={material.metadata.renderHints.roughness}
             />
@@ -514,6 +630,13 @@ export function MaterialInspector({
               <MaterialSpecPanel
                 material={material}
                 preferredUnit={settings.preferredUnit}
+                pbrMaps={activeVersion.pbrMaps}
+                hasApiKey={hasApiKey}
+                isGeneratingPbr={isGeneratingPbr}
+                pbrStatuses={pbrStatuses}
+                pbrError={pbrError}
+                onGeneratePbrMaps={(types) => void handleGeneratePbrMaps(types)}
+                onInspectPbrChannel={handleInspectPbrChannel}
                 onUpdate={handleUpdateSpec}
               />
             ) : (

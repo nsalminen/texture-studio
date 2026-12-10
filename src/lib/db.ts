@@ -1,5 +1,6 @@
 import {
   DEFAULT_ADJUSTMENTS,
+  getAllVersionBlobIds,
   type GenerationParams,
   type ImageAdjustments,
   type ImageBlobRecord,
@@ -7,6 +8,8 @@ import {
   type MaterialRecord,
   type MaterialSummary,
   type MaterialVersionRecord,
+  type PbrMapRefs,
+  type PbrMapType,
   type SamplePoint,
   type SourceImageRecord,
   type StorageStats,
@@ -283,6 +286,8 @@ export interface AddVersionInput {
   /** Provide either a new generated Blob OR an existing baseBlobId (zero-copy for adjustments). */
   textureBlob?: Blob;
   baseBlobId?: string;
+  /** Optional PBR maps inherited by reference (e.g., on non-destructive color adjustments). */
+  pbrMaps?: PbrMapRefs;
   adjustments?: ImageAdjustments;
   metadataPatch?: Partial<MaterialMetadata>;
   nameOverride?: string;
@@ -320,6 +325,15 @@ export async function addMaterialVersion(
   const nextNumber =
     existingVersions.reduce((max, v) => Math.max(max, v.versionNumber), 0) + 1;
 
+  const parentVersion = existingVersions.find(
+    (v) => v.id === (input.parentVersionId ?? material.activeVersionId)
+  );
+  const inheritedPbrMaps =
+    input.pbrMaps ??
+    (input.kind === 'adjust' && parentVersion?.pbrMaps
+      ? { ...parentVersion.pbrMaps }
+      : undefined);
+
   const now = Date.now();
   const version: MaterialVersionRecord = {
     id: generateUuid(),
@@ -330,6 +344,7 @@ export async function addMaterialVersion(
     note: input.note.trim(),
     generationParams: { ...input.generationParams },
     baseBlobId: resolvedBlobId,
+    ...(inheritedPbrMaps ? { pbrMaps: inheritedPbrMaps } : {}),
     adjustments: { ...(input.adjustments ?? DEFAULT_ADJUSTMENTS) },
     createdAt: now,
   };
@@ -383,6 +398,82 @@ export async function updateVersionAdjustments(
 }
 
 /**
+ * Attaches or replaces pixel-aligned PBR companion maps (`normal`, `roughness`, `height`)
+ * on an existing version using content-addressed `imageBlobs`, garbage-collecting any
+ * previously attached PBR map blobs that are no longer referenced anywhere.
+ */
+export async function attachPbrMapsToVersion(
+  versionId: string,
+  maps: Partial<Record<PbrMapType, { blob: Blob; width: number; height: number }>>
+): Promise<MaterialVersionRecord> {
+  const storedRefs: PbrMapRefs = {};
+  if (maps.normal) {
+    const { record } = await putImageBlob(maps.normal);
+    storedRefs.normalBlobId = record.id;
+  }
+  if (maps.roughness) {
+    const { record } = await putImageBlob(maps.roughness);
+    storedRefs.roughnessBlobId = record.id;
+  }
+  if (maps.height) {
+    const { record } = await putImageBlob(maps.height);
+    storedRefs.heightBlobId = record.id;
+  }
+
+  const db = await openDatabase();
+  const tx = db.transaction(
+    [STORES.VERSIONS, STORES.MATERIALS, STORES.IMAGE_BLOBS],
+    'readwrite'
+  );
+  const verStore = tx.objectStore(STORES.VERSIONS);
+  const matStore = tx.objectStore(STORES.MATERIALS);
+  const blobStore = tx.objectStore(STORES.IMAGE_BLOBS);
+
+  const existing = await reqToPromise<MaterialVersionRecord | undefined>(verStore.get(versionId));
+  if (!existing) {
+    throw new Error(`Version ${versionId} not found.`);
+  }
+
+  const prevBlobIds = new Set(getAllVersionBlobIds(existing));
+  const nextPbrMaps: PbrMapRefs = {
+    ...(existing.pbrMaps ?? {}),
+    ...storedRefs,
+  };
+
+  const updated: MaterialVersionRecord = {
+    ...existing,
+    pbrMaps: nextPbrMaps,
+  };
+  verStore.put(updated);
+
+  const mat = await reqToPromise<MaterialRecord | undefined>(matStore.get(existing.materialId));
+  if (mat) {
+    matStore.put({ ...mat, updatedAt: Date.now() });
+  }
+
+  // Reclaim any replaced PBR blobs that now have zero remaining references
+  const nextBlobIds = new Set(getAllVersionBlobIds(updated));
+  const replacedIds = Array.from(prevBlobIds).filter((id) => !nextBlobIds.has(id));
+  if (replacedIds.length > 0) {
+    const allVersions = await reqToPromise<MaterialVersionRecord[]>(verStore.getAll());
+    const stillReferenced = new Set<string>();
+    for (const v of allVersions) {
+      for (const id of getAllVersionBlobIds(v)) {
+        stillReferenced.add(id);
+      }
+    }
+    for (const oldId of replacedIds) {
+      if (!stillReferenced.has(oldId)) {
+        blobStore.delete(oldId);
+      }
+    }
+  }
+
+  await txDone(tx);
+  return updated;
+}
+
+/**
  * Duplicates a material in the library with ZERO image blob or source image duplication.
  * Both `sourceImageId` and `baseBlobId` are shared by reference.
  */
@@ -421,6 +512,7 @@ export async function duplicateMaterial(
     note: `Duplicated from ${sourceMat.name} (v${sourceVer.versionNumber})`,
     generationParams: { ...sourceVer.generationParams },
     baseBlobId: sourceVer.baseBlobId,
+    ...(sourceVer.pbrMaps ? { pbrMaps: { ...sourceVer.pbrMaps } } : {}),
     adjustments: { ...sourceVer.adjustments },
     createdAt: now,
   };
@@ -572,14 +664,24 @@ export async function deleteVersion(
     });
   }
 
-  // Reference-count check for baseBlobId across ALL remaining versions
-  const refsToBlob = await reqToPromise<MaterialVersionRecord[]>(
-    verStore.index('baseBlobId').getAll(target.baseBlobId)
-  );
+  // Reference-count check for baseBlobId AND any attached PBR map blobs across ALL remaining versions
+  const candidateBlobIds = new Set(getAllVersionBlobIds(target));
+  const allRemainingVersions = await reqToPromise<MaterialVersionRecord[]>(verStore.getAll());
+  const stillReferenced = new Set<string>();
+  for (const v of allRemainingVersions) {
+    for (const id of getAllVersionBlobIds(v)) {
+      stillReferenced.add(id);
+    }
+  }
+
   let deletedBlobId: string | null = null;
-  if (refsToBlob.length === 0) {
-    blobStore.delete(target.baseBlobId);
-    deletedBlobId = target.baseBlobId;
+  for (const blobId of candidateBlobIds) {
+    if (!stillReferenced.has(blobId)) {
+      blobStore.delete(blobId);
+      if (blobId === target.baseBlobId) {
+        deletedBlobId = blobId;
+      }
+    }
   }
 
   await txDone(tx);
@@ -588,7 +690,7 @@ export async function deleteVersion(
 
 /**
  * Deletes a material and all its versions, garbage-collecting orphaned `imageBlobs`
- * and its `sourceImage` only when zero other records reference them.
+ * (including PBR companion maps) and its `sourceImage` only when zero other records reference them.
  */
 export async function deleteMaterial(
   materialId: string
@@ -612,19 +714,26 @@ export async function deleteMaterial(
   const versions = await reqToPromise<MaterialVersionRecord[]>(
     verStore.index('materialId').getAll(materialId)
   );
-  const candidateBlobIds = new Set(versions.map((v) => v.baseBlobId));
-
+  const candidateBlobIds = new Set<string>();
   for (const ver of versions) {
+    for (const blobId of getAllVersionBlobIds(ver)) {
+      candidateBlobIds.add(blobId);
+    }
     verStore.delete(ver.id);
   }
   matStore.delete(materialId);
 
+  const remainingVersions = await reqToPromise<MaterialVersionRecord[]>(verStore.getAll());
+  const stillReferenced = new Set<string>();
+  for (const v of remainingVersions) {
+    for (const id of getAllVersionBlobIds(v)) {
+      stillReferenced.add(id);
+    }
+  }
+
   const deletedBlobIds: string[] = [];
   for (const blobId of candidateBlobIds) {
-    const remainingRefs = await reqToPromise<MaterialVersionRecord[]>(
-      verStore.index('baseBlobId').getAll(blobId)
-    );
-    if (remainingRefs.length === 0) {
+    if (!stillReferenced.has(blobId)) {
       blobStore.delete(blobId);
       deletedBlobIds.push(blobId);
     }
@@ -738,7 +847,9 @@ export async function getStorageStats(): Promise<StorageStats> {
   }
   let naiveBlobBytes = 0;
   for (const v of versions) {
-    naiveBlobBytes += blobMap.get(v.baseBlobId)?.byteSize ?? 0;
+    for (const blobId of getAllVersionBlobIds(v)) {
+      naiveBlobBytes += blobMap.get(blobId)?.byteSize ?? 0;
+    }
   }
 
   const deduplicatedBytesSaved = Math.max(

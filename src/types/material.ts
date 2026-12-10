@@ -212,6 +212,27 @@ export interface MaterialRecord {
   updatedAt: number;
 }
 
+export type PbrMapType = 'normal' | 'roughness' | 'height';
+
+export interface PbrMapRefs {
+  normalBlobId?: string;
+  roughnessBlobId?: string;
+  heightBlobId?: string;
+}
+
+export function getPbrMapBlobIds(pbrMaps?: PbrMapRefs): string[] {
+  if (!pbrMaps) return [];
+  const ids: string[] = [];
+  if (pbrMaps.normalBlobId) ids.push(pbrMaps.normalBlobId);
+  if (pbrMaps.roughnessBlobId) ids.push(pbrMaps.roughnessBlobId);
+  if (pbrMaps.heightBlobId) ids.push(pbrMaps.heightBlobId);
+  return ids;
+}
+
+export function getAllVersionBlobIds(version: MaterialVersionRecord): string[] {
+  return [version.baseBlobId, ...getPbrMapBlobIds(version.pbrMaps)];
+}
+
 export interface MaterialVersionRecord {
   id: string;
   materialId: string;
@@ -222,6 +243,8 @@ export interface MaterialVersionRecord {
   generationParams: GenerationParams;
   /** Content-addressed reference into `imageBlobs` (shared across duplicates & adjustments). */
   baseBlobId: string;
+  /** Optional pixel-aligned PBR companion maps (also content-addressed in `imageBlobs`). */
+  pbrMaps?: PbrMapRefs;
   adjustments: ImageAdjustments;
   createdAt: number;
 }

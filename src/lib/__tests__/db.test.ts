@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   addMaterialVersion,
+  attachPbrMapsToVersion,
   createMaterialWithVersion,
   deleteMaterial,
   deleteVersion,
@@ -221,5 +222,55 @@ describe('Deduplicated IndexedDB storage & version control', () => {
     const summaries = await listMaterialSummaries();
     expect(summaries).toHaveLength(1);
     expect(summaries[0].activeVersion.id).toBe(v1.id);
+  });
+
+  it('deduplicates PBR companion maps across duplicates & adjustments and GCs orphaned PBR blobs', async () => {
+    const { material, version: v1 } = await createMaterialWithVersion({
+      name: 'Glazed Zellige Tile',
+      sourceImageId: null,
+      samplePoint: null,
+      metadata: DEFAULT_MATERIAL_METADATA,
+      textureBlob: makeBlob('zellige-albedo-v1'),
+      generationParams: { width: 1000, height: 1000, seamless: true, model: 'gemini-nano-banana-3' },
+    });
+
+    const withPbr = await attachPbrMapsToVersion(v1.id, {
+      normal: { blob: makeBlob('zellige-normal-blob'), width: 1000, height: 1000 },
+      roughness: { blob: makeBlob('zellige-roughness-blob'), width: 1000, height: 1000 },
+    });
+
+    expect(withPbr.pbrMaps?.normalBlobId).toBeTruthy();
+    expect(withPbr.pbrMaps?.roughnessBlobId).toBeTruthy();
+
+    // Non-destructive color adjustment inherits PBR maps by reference (0 extra blobs)
+    const { version: v2 } = await addMaterialVersion({
+      materialId: material.id,
+      parentVersionId: v1.id,
+      kind: 'adjust',
+      note: 'Slightly warmer',
+      generationParams: v1.generationParams,
+      baseBlobId: v1.baseBlobId,
+      adjustments: { ...DEFAULT_ADJUSTMENTS, warmth: 10 },
+    });
+    expect(v2.pbrMaps).toEqual(withPbr.pbrMaps);
+
+    // Duplicating shares all 3 blobs (albedo + normal + roughness)
+    const { material: copyMat, version: copyV1 } = await duplicateMaterial(material.id);
+    expect(copyV1.pbrMaps).toEqual(withPbr.pbrMaps);
+
+    const statsBeforeDelete = await getStorageStats();
+    expect(statsBeforeDelete.uniqueTextureBlobCount).toBe(3);
+    expect(statsBeforeDelete.deduplicatedBytesSaved).toBeGreaterThan(0);
+
+    // Deleting original material keeps PBR blobs alive for copyMat
+    await deleteMaterial(material.id);
+    expect(await getImageBlob(withPbr.pbrMaps!.normalBlobId!)).not.toBeNull();
+    expect(await getImageBlob(withPbr.pbrMaps!.roughnessBlobId!)).not.toBeNull();
+
+    // Deleting copyMat reclaims all 3 blobs cleanly
+    const delCopy = await deleteMaterial(copyMat.id);
+    expect(delCopy.deletedBlobIds).toHaveLength(3);
+    expect(await getImageBlob(withPbr.pbrMaps!.normalBlobId!)).toBeNull();
+    expect(await getImageBlob(withPbr.pbrMaps!.roughnessBlobId!)).toBeNull();
   });
 });

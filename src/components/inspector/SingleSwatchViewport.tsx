@@ -1,11 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { SplitSquareHorizontal } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
-import { areAdjustmentsDefault, type ImageAdjustments } from '../../types/material';
+import {
+  areAdjustmentsDefault,
+  type ImageAdjustments,
+  type PbrMapType,
+} from '../../types/material';
+
+export type SwatchChannel = 'diffuse' | PbrMapType;
+
+export interface PbrCanvasSet {
+  normal?: HTMLCanvasElement | null;
+  roughness?: HTMLCanvasElement | null;
+  height?: HTMLCanvasElement | null;
+}
 
 interface SingleSwatchViewportProps {
   originalCanvas: HTMLCanvasElement | null;
   adjustedCanvas: HTMLCanvasElement | null;
+  pbrCanvases?: PbrCanvasSet;
+  activeChannel?: SwatchChannel;
+  onChannelChange?: (channel: SwatchChannel) => void;
   adjustments: ImageAdjustments;
   widthPx: number;
   heightPx: number;
@@ -16,6 +31,9 @@ interface SingleSwatchViewportProps {
 export function SingleSwatchViewport({
   originalCanvas,
   adjustedCanvas,
+  pbrCanvases,
+  activeChannel = 'diffuse',
+  onChannelChange,
   adjustments,
   widthPx,
   heightPx,
@@ -29,7 +47,26 @@ export function SingleSwatchViewport({
   const draggingRef = useRef(false);
   const frameRef = useRef<HTMLDivElement | null>(null);
 
-  const hasChanges = !areAdjustmentsDefault(adjustments);
+  const isDiffuse = activeChannel === 'diffuse';
+  const hasChanges = isDiffuse && !areAdjustmentsDefault(adjustments);
+
+  const availableChannels: Array<{ id: SwatchChannel; label: string }> = [
+    { id: 'diffuse', label: t.inspector.channelDiffuse },
+    ...(pbrCanvases?.normal ? [{ id: 'normal' as const, label: t.inspector.channelNormal }] : []),
+    ...(pbrCanvases?.roughness
+      ? [{ id: 'roughness' as const, label: t.inspector.channelRoughness }]
+      : []),
+    ...(pbrCanvases?.height ? [{ id: 'height' as const, label: t.inspector.channelHeight }] : []),
+  ];
+
+  const activeCanvas =
+    activeChannel === 'diffuse'
+      ? adjustedCanvas
+      : activeChannel === 'normal'
+        ? pbrCanvases?.normal ?? adjustedCanvas
+        : activeChannel === 'roughness'
+          ? pbrCanvases?.roughness ?? adjustedCanvas
+          : pbrCanvases?.height ?? adjustedCanvas;
 
   useEffect(() => {
     if (!hasChanges) setCompareSplit(false);
@@ -37,18 +74,17 @@ export function SingleSwatchViewport({
 
   useEffect(() => {
     const canvas = displayCanvasRef.current;
-    if (!canvas || !adjustedCanvas) return;
+    if (!canvas || !activeCanvas) return;
 
-    canvas.width = adjustedCanvas.width;
-    canvas.height = adjustedCanvas.height;
+    canvas.width = activeCanvas.width;
+    canvas.height = activeCanvas.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    if (compareSplit && originalCanvas) {
+    if (isDiffuse && compareSplit && originalCanvas && adjustedCanvas) {
       const splitX = Math.round(canvas.width * splitRatio);
-      // Left half: Original untoned diffuse map
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, splitX, canvas.height);
@@ -56,7 +92,6 @@ export function SingleSwatchViewport({
       ctx.drawImage(originalCanvas, 0, 0);
       ctx.restore();
 
-      // Right half: Adjusted diffuse map
       ctx.save();
       ctx.beginPath();
       ctx.rect(splitX, 0, canvas.width - splitX, canvas.height);
@@ -64,9 +99,9 @@ export function SingleSwatchViewport({
       ctx.drawImage(adjustedCanvas, 0, 0);
       ctx.restore();
     } else {
-      ctx.drawImage(adjustedCanvas, 0, 0);
+      ctx.drawImage(activeCanvas, 0, 0);
     }
-  }, [originalCanvas, adjustedCanvas, compareSplit, splitRatio, renderTick]);
+  }, [originalCanvas, adjustedCanvas, activeCanvas, isDiffuse, compareSplit, splitRatio, renderTick]);
 
   const updateSplitFromClientX = (clientX: number) => {
     const frame = frameRef.current;
@@ -78,10 +113,30 @@ export function SingleSwatchViewport({
 
   return (
     <div className="studio-stage-grid relative flex h-full min-h-0 flex-1 flex-col items-center justify-center overflow-hidden p-4">
+      {/* Map Channel Switcher (only shown when PBR companion maps exist) */}
+      {availableChannels.length > 1 && onChannelChange && (
+        <div className="mb-2.5 flex shrink-0 items-center rounded-lg border border-[#eaeae7] bg-white/95 p-0.5 shadow-2xs backdrop-blur-xs">
+          {availableChannels.map((ch) => (
+            <button
+              key={ch.id}
+              type="button"
+              onClick={() => onChannelChange(ch.id)}
+              className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                activeChannel === ch.id
+                  ? 'bg-[#141414] text-white'
+                  : 'text-[#5c5c58] hover:text-[#141414]'
+              }`}
+            >
+              {ch.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div
         ref={frameRef}
         onPointerDown={(e) => {
-          if (!compareSplit) return;
+          if (!compareSplit || !isDiffuse) return;
           draggingRef.current = true;
           updateSplitFromClientX(e.clientX);
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -94,16 +149,16 @@ export function SingleSwatchViewport({
           draggingRef.current = false;
         }}
         className={`relative flex min-h-0 max-w-full flex-1 items-center justify-center overflow-hidden ${
-          compareSplit ? 'cursor-ew-resize select-none' : ''
+          compareSplit && isDiffuse ? 'cursor-ew-resize select-none' : ''
         }`}
       >
         <div className="relative max-h-full max-w-full overflow-hidden rounded-lg border border-[#eaeae7] bg-white shadow-[0_6px_24px_rgba(0,0,0,0.06)]">
           <canvas
             ref={displayCanvasRef}
-            className="block max-h-[calc(100vh-225px)] max-w-full object-contain"
+            className="block max-h-[calc(100vh-250px)] max-w-full object-contain"
           />
 
-          {compareSplit && (
+          {isDiffuse && compareSplit && (
             <>
               <div
                 className="pointer-events-none absolute inset-y-0 w-[1.5px] bg-white shadow-[0_0_6px_rgba(0,0,0,0.45)]"

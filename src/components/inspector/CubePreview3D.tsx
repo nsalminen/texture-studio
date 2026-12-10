@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Box, Circle, Pause, Play, RotateCcw, Square } from 'lucide-react';
+import { Box, Circle, Layers, Pause, Play, RotateCcw, Square } from 'lucide-react';
 import * as THREE from 'three';
 import { useI18n } from '../../i18n/I18nContext';
+import type { PbrCanvasSet } from './SingleSwatchViewport';
 
 type PreviewGeometry = 'cube' | 'sphere' | 'plane';
 type LightingPreset = 'daylight' | 'warm' | 'overcast';
 
 interface CubePreview3DProps {
   adjustedCanvas: HTMLCanvasElement | null;
+  pbrCanvases?: PbrCanvasSet;
+  pbrTick?: number;
   renderTick: number;
   initialRoughness: number;
 }
@@ -67,6 +70,8 @@ const LIGHTING_PRESETS: Record<
 
 export function CubePreview3D({
   adjustedCanvas,
+  pbrCanvases,
+  pbrTick = 0,
   renderTick,
   initialRoughness,
 }: CubePreview3DProps) {
@@ -77,9 +82,15 @@ export function CubePreview3D({
   const [roughness, setRoughness] = useState(
     Math.max(0.08, Math.min(0.96, initialRoughness))
   );
+  const [pbrEnabled, setPbrEnabled] = useState(true);
+  const [normalStrength, setNormalStrength] = useState(0.85);
   const [lighting, setLighting] = useState<LightingPreset>('daylight');
   const [autoRotate, setAutoRotate] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
+
+  const hasAnyPbrMap = Boolean(
+    pbrCanvases?.normal || pbrCanvases?.roughness || pbrCanvases?.height
+  );
 
   // Sync roughness when opening a different material
   useEffect(() => {
@@ -94,6 +105,9 @@ export function CubePreview3D({
     mesh: THREE.Mesh;
     material: THREE.MeshStandardMaterial;
     texture: THREE.CanvasTexture | null;
+    normalTex: THREE.CanvasTexture | null;
+    roughnessTex: THREE.CanvasTexture | null;
+    bumpTex: THREE.CanvasTexture | null;
     ambient: THREE.AmbientLight;
     keyLight: THREE.DirectionalLight;
     fillLight: THREE.DirectionalLight;
@@ -207,6 +221,9 @@ export function CubePreview3D({
       mesh,
       material,
       texture: null,
+      normalTex: null,
+      roughnessTex: null,
+      bumpTex: null,
       ambient,
       keyLight,
       fillLight,
@@ -296,6 +313,9 @@ export function CubePreview3D({
       if (sceneRef.current?.texture) {
         sceneRef.current.texture.dispose();
       }
+      sceneRef.current?.normalTex?.dispose();
+      sceneRef.current?.roughnessTex?.dispose();
+      sceneRef.current?.bumpTex?.dispose();
       mesh.geometry.dispose();
       material.dispose();
       shadowPlane.geometry.dispose();
@@ -338,14 +358,63 @@ export function CubePreview3D({
     state.rimLight.intensity = preset.rimIntensity;
   }, [lighting]);
 
-  // Update surface roughness
+  // Update surface roughness & normal relief strength
   useEffect(() => {
     const state = sceneRef.current;
     if (!state) return;
-    state.material.roughness = roughness;
+    // When roughnessMap is active, Three.js multiplies material.roughness * roughnessMap
+    const usingRoughnessMap = Boolean(pbrEnabled && pbrCanvases?.roughness);
+    state.material.roughness = usingRoughnessMap ? 1.0 : roughness;
     state.material.metalness = roughness < 0.22 ? 0.12 : 0.03;
+    state.material.normalScale.set(normalStrength, normalStrength);
+    state.material.bumpScale = 0.035 * normalStrength;
     state.material.needsUpdate = true;
-  }, [roughness]);
+  }, [roughness, normalStrength, pbrEnabled, pbrCanvases?.roughness]);
+
+  // Bind / refresh live PBR companion maps (Normal, Roughness, Height/Bump) in linear color space
+  useEffect(() => {
+    const state = sceneRef.current;
+    if (!state) return;
+
+    const maxAniso = Math.min(8, state.renderer.capabilities.getMaxAnisotropy());
+    const bindLinearMap = (
+      currentTex: THREE.CanvasTexture | null,
+      sourceCanvas: HTMLCanvasElement | null | undefined,
+      enabled: boolean
+    ): THREE.CanvasTexture | null => {
+      if (!enabled || !sourceCanvas) {
+        currentTex?.dispose();
+        return null;
+      }
+      if (!currentTex || currentTex.image !== sourceCanvas) {
+        currentTex?.dispose();
+        const tex = new THREE.CanvasTexture(sourceCanvas);
+        tex.colorSpace = THREE.NoColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = maxAniso;
+        tex.repeat.set(uvRepeat, uvRepeat);
+        tex.needsUpdate = true;
+        return tex;
+      }
+      currentTex.repeat.set(uvRepeat, uvRepeat);
+      currentTex.needsUpdate = true;
+      return currentTex;
+    };
+
+    state.normalTex = bindLinearMap(state.normalTex, pbrCanvases?.normal, pbrEnabled);
+    state.roughnessTex = bindLinearMap(state.roughnessTex, pbrCanvases?.roughness, pbrEnabled);
+    state.bumpTex = bindLinearMap(
+      state.bumpTex,
+      pbrCanvases?.height,
+      pbrEnabled && !pbrCanvases?.normal
+    );
+
+    state.material.normalMap = state.normalTex;
+    state.material.roughnessMap = state.roughnessTex;
+    state.material.bumpMap = state.bumpTex;
+    state.material.needsUpdate = true;
+  }, [pbrCanvases, pbrEnabled, uvRepeat, pbrTick]);
 
   // Bind / refresh live adjusted canvas texture & UV repeat
   useEffect(() => {
@@ -399,8 +468,22 @@ export function CubePreview3D({
         {t.inspector.orbitHint}
       </div>
 
-      {/* Top-Right Turntable & Reset */}
+      {/* Top-Right PBR Toggle, Turntable & Reset */}
       <div className="absolute top-3 right-3.5 flex items-center gap-1.5">
+        {hasAnyPbrMap && (
+          <button
+            type="button"
+            onClick={() => setPbrEnabled((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium backdrop-blur-xs transition-colors ${
+              pbrEnabled
+                ? 'border-[#141414] bg-[#141414] text-white'
+                : 'border-[#eaeae7] bg-white/90 text-[#5c5c58] hover:text-[#141414]'
+            }`}
+          >
+            <Layers className="h-3 w-3" strokeWidth={1.6} />
+            {pbrEnabled ? t.inspector.pbrMapsActive : t.inspector.pbrMapsOff}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setAutoRotate((v) => !v)}
@@ -494,25 +577,46 @@ export function CubePreview3D({
           ))}
         </div>
 
-        {/* Roughness Preview Slider */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className="whitespace-nowrap text-[11px] font-medium text-[#8a8a84]">
-            {t.inspector.roughnessLabel}
-          </span>
-          <input
-            type="range"
-            min={0.08}
-            max={0.96}
-            step={0.02}
-            value={roughness}
-            onChange={(e) => setRoughness(Number(e.target.value))}
-            className="studio-slider w-16"
-            aria-label={t.inspector.roughnessLabel}
-          />
-          <span className="w-6 text-right text-[11px] text-[#5c5c58] tabular-nums">
-            {roughness.toFixed(2)}
-          </span>
-        </div>
+        {/* Roughness OR Normal Relief Preview Slider */}
+        {pbrEnabled && (pbrCanvases?.normal || pbrCanvases?.height) ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="whitespace-nowrap text-[11px] font-medium text-[#8a8a84]">
+              {t.inspector.normalStrengthLabel}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={1.8}
+              step={0.05}
+              value={normalStrength}
+              onChange={(e) => setNormalStrength(Number(e.target.value))}
+              className="studio-slider w-16"
+              aria-label={t.inspector.normalStrengthLabel}
+            />
+            <span className="w-6 text-right text-[11px] text-[#5c5c58] tabular-nums">
+              {normalStrength.toFixed(1)}
+            </span>
+          </div>
+        ) : (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="whitespace-nowrap text-[11px] font-medium text-[#8a8a84]">
+              {t.inspector.roughnessLabel}
+            </span>
+            <input
+              type="range"
+              min={0.08}
+              max={0.96}
+              step={0.02}
+              value={roughness}
+              onChange={(e) => setRoughness(Number(e.target.value))}
+              className="studio-slider w-16"
+              aria-label={t.inspector.roughnessLabel}
+            />
+            <span className="w-6 text-right text-[11px] text-[#5c5c58] tabular-nums">
+              {roughness.toFixed(2)}
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );

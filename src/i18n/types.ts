@@ -173,6 +173,8 @@ export interface Messages {
     exportJpgDesc: string;
     exportSkmTitle: string;
     exportSkmDesc: string;
+    exportPbrZipTitle: string;
+    exportPbrZipDesc: (mapsLabel: string) => string;
     exportedNotice: (filename: string) => string;
     preparingSwatch: string;
     generatingNext: string;
@@ -204,6 +206,13 @@ export interface Messages {
     lightWarm: string;
     lightNeutral: string;
     roughnessLabel: string;
+    pbrMapsActive: string;
+    pbrMapsOff: string;
+    normalStrengthLabel: string;
+    channelDiffuse: string;
+    channelNormal: string;
+    channelRoughness: string;
+    channelHeight: string;
     webglUnavailable: string;
   };
   adjust: {
@@ -247,6 +256,22 @@ export interface Messages {
     semanticTags: string;
     addTagPlaceholder: string;
     addBtn: string;
+  };
+  pbr: {
+    title: string;
+    subtitle: string;
+    normalLabel: string;
+    normalDesc: string;
+    roughnessLabel: string;
+    roughnessDesc: string;
+    heightLabel: string;
+    heightDesc: string;
+    readyBadge: string;
+    generatingBadge: string;
+    generateBtn: (count: number) => string;
+    regenerateBtn: (count: number) => string;
+    generatingStatus: string;
+    inspectChannelHint: string;
   };
   versions: {
     attachedPhoto: string;

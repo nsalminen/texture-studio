@@ -10,19 +10,36 @@ import {
   type MaterialCategory,
   type MaterialMetadata,
   type MaterialRecord,
+  type PbrMapRefs,
+  type PbrMapType,
   type SurfaceFinish,
 } from '../../types/material';
 import type { MeasurementUnit } from '../../types/settings';
+import { PbrMapsSection } from './PbrMapsSection';
 
 interface MaterialSpecPanelProps {
   material: MaterialRecord;
   preferredUnit: MeasurementUnit;
+  pbrMaps?: PbrMapRefs;
+  hasApiKey: boolean;
+  isGeneratingPbr: boolean;
+  pbrStatuses: Partial<Record<PbrMapType, 'generating' | 'done' | 'error'>>;
+  pbrError: string | null;
+  onGeneratePbrMaps: (mapTypes: PbrMapType[]) => void;
+  onInspectPbrChannel: (channel: PbrMapType) => void;
   onUpdate: (patch: { name?: string; metadata?: MaterialMetadata }) => Promise<void>;
 }
 
 export function MaterialSpecPanel({
   material,
   preferredUnit,
+  pbrMaps,
+  hasApiKey,
+  isGeneratingPbr,
+  pbrStatuses,
+  pbrError,
+  onGeneratePbrMaps,
+  onInspectPbrChannel,
   onUpdate,
 }: MaterialSpecPanelProps) {
   const { t } = useI18n();
@@ -274,6 +291,17 @@ export function MaterialSpecPanel({
           )}
         </button>
       </div>
+
+      {/* On-Demand PBR Maps Suite (Normal, Roughness, Height) */}
+      <PbrMapsSection
+        pbrMaps={pbrMaps}
+        hasApiKey={hasApiKey}
+        isGenerating={isGeneratingPbr}
+        mapStatuses={pbrStatuses}
+        errorMessage={pbrError}
+        onGenerate={onGeneratePbrMaps}
+        onInspectChannel={onInspectPbrChannel}
+      />
 
       {/* V-Ray / Enscape Render Guidance */}
       <div className="rounded-xl border border-[#eaeae7] bg-[#fafaf9] p-3">
