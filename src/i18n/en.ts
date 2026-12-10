@@ -31,10 +31,10 @@ export const enMessages: Messages = {
     cancel: 'Cancel',
     save: 'Save',
     modelDescriptions: {
-      'gemini-nano-banana-2.1': 'Flagship · 1K–4K & high material fidelity',
+      'gemini-nano-banana-3': 'Latest flagship · highest material fidelity & 1K–4K output',
+      'gemini-nano-banana-2.1': 'Previous flagship · 1K–4K & multi-cue reference',
       'gemini-3.1-flash-image': 'Fast workhorse for rapid iteration',
       'gemini-3-pro-image-preview': 'High reasoning for weaves & intricate tiles',
-      'gemini-2.5-flash-image': 'Lightweight legacy Flash image model',
     },
   },
   dropzone: {

@@ -9,9 +9,14 @@ export interface NanoBananaModelOption {
 
 export const NANO_BANANA_MODELS: NanoBananaModelOption[] = [
   {
+    id: 'gemini-nano-banana-3',
+    label: 'Nano Banana 3',
+    description: 'Latest flagship · highest material fidelity & 1K–4K output',
+  },
+  {
     id: 'gemini-nano-banana-2.1',
     label: 'Nano Banana 2.1',
-    description: 'Flagship · 1K–4K & high material fidelity',
+    description: 'Previous flagship · 1K–4K & multi-cue reference',
   },
   {
     id: 'gemini-3.1-flash-image',
@@ -22,11 +27,6 @@ export const NANO_BANANA_MODELS: NanoBananaModelOption[] = [
     id: 'gemini-3-pro-image-preview',
     label: 'Nano Banana Pro',
     description: 'High reasoning for complex weaves & tiles',
-  },
-  {
-    id: 'gemini-2.5-flash-image',
-    label: 'Nano Banana Classic',
-    description: 'Lightweight legacy Flash image model',
   },
 ];
 
@@ -43,7 +43,7 @@ export interface StudioSettings {
 
 export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   apiKey: '',
-  model: 'gemini-nano-banana-2.1',
+  model: 'gemini-nano-banana-3',
   customModel: '',
   useCustomModel: false,
   defaultSize: 1000,

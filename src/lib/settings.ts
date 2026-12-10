@@ -1,15 +1,27 @@
 import { DEFAULT_STUDIO_SETTINGS, type StudioSettings } from '../types/settings';
 
 const SETTINGS_STORAGE_KEY = 'surface-studio.settings.v1';
+const NB3_MIGRATION_KEY = 'texture-studio.migrated-nb3';
 
 export function loadSettings(): StudioSettings {
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_STUDIO_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<StudioSettings>;
+
+    // One-time migration: upgrade prior default (2.1) to Nano Banana 3 automatically
+    let model = parsed.model || DEFAULT_STUDIO_SETTINGS.model;
+    if (!window.localStorage.getItem(NB3_MIGRATION_KEY)) {
+      if (model === 'gemini-nano-banana-2.1' && !parsed.useCustomModel) {
+        model = 'gemini-nano-banana-3';
+      }
+      window.localStorage.setItem(NB3_MIGRATION_KEY, '1');
+    }
+
     return {
       ...DEFAULT_STUDIO_SETTINGS,
       ...parsed,
+      model,
       language: parsed.language === 'ko' ? 'ko' : 'en',
       defaultSize:
         typeof parsed.defaultSize === 'number' && parsed.defaultSize >= 256 && parsed.defaultSize <= 4096

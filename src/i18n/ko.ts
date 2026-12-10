@@ -31,10 +31,10 @@ export const koMessages: Messages = {
     cancel: '취소',
     save: '저장',
     modelDescriptions: {
-      'gemini-nano-banana-2.1': '플래그십 · 1K–4K 및 높은 재질 재현력',
+      'gemini-nano-banana-3': '최신 플래그십 · 최고 수준 재질 재현력 및 1K–4K 출력',
+      'gemini-nano-banana-2.1': '이전 플래그십 · 1K–4K 및 멀티 참조 지원',
       'gemini-3.1-flash-image': '빠른 반복 작업용 워크호스 모델',
       'gemini-3-pro-image-preview': '정교한 직조·패턴 타일용 고성능 모델',
-      'gemini-2.5-flash-image': '경량 기존 Flash 이미지 모델',
     },
   },
   dropzone: {
