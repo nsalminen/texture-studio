@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseMaterialMetadata } from '../metadataParser';
-import { buildTextureGenerationPrompt } from '../promptBuilder';
+import { buildTextureGenerationPrompt, normalizeHexColor } from '../promptBuilder';
 import { quantizeRgbSamplesToHexes, selectNanoBananaImageConfig } from '../textureResampler';
 
 describe('Nano Banana prompt builder, resampler & metadata parser', () => {
@@ -61,6 +61,33 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
 
     expect(prompt).toContain('natural Korean interior-design terminology');
     expect(prompt).toContain('exact English enum values');
+  });
+
+  it('normalizes HEX color inputs and injects exact HEX pigment targeting into prompts', () => {
+    expect(normalizeHexColor('d8cfc2')).toBe('#D8CFC2');
+    expect(normalizeHexColor('#abc')).toBe('#AABBCC');
+    expect(normalizeHexColor('not-a-hex')).toBeNull();
+
+    const initialWithHex = buildTextureGenerationPrompt({
+      mode: 'initial',
+      width: 1000,
+      height: 1000,
+      seamless: true,
+      samplePoint: { x: 0.5, y: 0.5 },
+      targetHex: '#c8b496',
+    });
+    expect(initialWithHex).toContain('EXACT HEX PIGMENT TARGET (#C8B496)');
+
+    const recolorPrompt = buildTextureGenerationPrompt({
+      mode: 'recolor',
+      width: 1000,
+      height: 1000,
+      seamless: true,
+      samplePoint: null,
+      targetHex: '#6B7D6E',
+    });
+    expect(recolorPrompt).toContain('Re-pigment Image 1');
+    expect(recolorPrompt).toContain('#6B7D6E');
   });
 
   it('switches cleanly to slab prompt when seamless is false and refine mode when iterating', () => {

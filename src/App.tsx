@@ -139,6 +139,7 @@ export function App() {
     height: number;
     seamless: boolean;
     supplementalRequest: string;
+    targetHex?: string;
   }) => {
     if (!activeSource || !samplePoint) return;
     setIsGenerating(true);
@@ -152,6 +153,7 @@ export function App() {
         height: opts.height,
         seamless: opts.seamless,
         supplementalRequest: opts.supplementalRequest,
+        targetHex: opts.targetHex,
         settings,
         hasServerApiKey,
         onStatus: setStatusMessage,

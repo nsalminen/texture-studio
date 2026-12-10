@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Copy, Pipette, RefreshCw, Trash2, Wand2 } from 'lucide-react';
+import { Copy, Palette, Pipette, RefreshCw, Trash2, Wand2 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { getImageBlob } from '../../lib/db';
 import { adjustmentsToPreviewCssFilter } from '../../lib/imageAdjustments';
+import { normalizeHexColor } from '../../lib/promptBuilder';
 import type {
   ImageBlobRecord,
   MaterialRecord,
@@ -24,6 +25,7 @@ interface VersionsSourcePanelProps {
   onDuplicateFromVersion: (versionId: string) => void;
   onDeleteVersion: (versionId: string) => void;
   onIterate: (opts: { mode: 'redo' | 'refine'; supplementalRequest: string }) => void;
+  onRecolorHex: (targetHex: string) => void;
   onContinueInSurfacePicker: () => void;
 }
 
@@ -50,11 +52,19 @@ export function VersionsSourcePanel({
   onDuplicateFromVersion,
   onDeleteVersion,
   onIterate,
+  onRecolorHex,
   onContinueInSurfacePicker,
 }: VersionsSourcePanelProps) {
   const { t, locale } = useI18n();
   const [supplemental, setSupplemental] = useState('');
+  const [recolorHex, setRecolorHex] = useState(
+    material.metadata.dominantHexes[0] ?? '#D8CFC2'
+  );
   const [blobMap, setBlobMap] = useState<Map<string, ImageBlobRecord>>(new Map());
+
+  useEffect(() => {
+    setRecolorHex(material.metadata.dominantHexes[0] ?? '#D8CFC2');
+  }, [material.id, material.metadata.dominantHexes]);
 
   useEffect(() => {
     const uniqueIds = Array.from(new Set(versions.map((v) => v.baseBlobId)));
@@ -210,6 +220,53 @@ export function VersionsSourcePanel({
           </p>
         )}
       </div>
+
+      {/* Exact HEX Pigment Recolor (Nano Banana 3) */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const valid = normalizeHexColor(recolorHex);
+          if (valid && !isIterating) onRecolorHex(valid);
+        }}
+        className="space-y-2 rounded-xl border border-[#eaeae7] bg-white p-3"
+      >
+        <div>
+          <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
+            {t.versions.recolorTitle}
+          </p>
+          <p className="mt-0.5 text-[10.5px] leading-snug text-[#5c5c58]">
+            {t.versions.recolorHint}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <input
+            type="color"
+            value={normalizeHexColor(recolorHex) ?? '#D8CFC2'}
+            onChange={(e) => setRecolorHex(e.target.value.toUpperCase())}
+            disabled={isIterating}
+            className="h-7 w-8 shrink-0 cursor-pointer rounded border border-[#eaeae7] bg-white p-0.5"
+            aria-label={t.versions.recolorTitle}
+          />
+          <input
+            type="text"
+            value={recolorHex}
+            onChange={(e) => setRecolorHex(e.target.value.toUpperCase())}
+            disabled={isIterating}
+            maxLength={7}
+            placeholder="#D8CFC2"
+            className="min-w-0 flex-1 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1 font-mono text-[12px] text-[#141414] focus:border-[#141414] focus:bg-white focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!hasApiKey || isIterating || !normalizeHexColor(recolorHex)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#141414] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#141414] transition-colors hover:bg-[#141414] hover:text-white disabled:cursor-not-allowed disabled:border-[#eaeae7] disabled:text-[#8a8a84]"
+          >
+            <Palette className="h-3 w-3" strokeWidth={1.6} />
+            {t.versions.recolorBtn}
+          </button>
+        </div>
+      </form>
 
       {/* Version History Timeline */}
       <div>

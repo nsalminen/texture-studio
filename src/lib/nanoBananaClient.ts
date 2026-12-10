@@ -3,7 +3,11 @@ import { getMessages } from '../i18n/I18nContext';
 import { addMaterialVersion, createMaterialWithVersion, getImageBlob, getSourceImage } from './db';
 import { createThumbnailBlob, loadImageFromBlob } from './hash';
 import { parseMaterialMetadata } from './metadataParser';
-import { buildFallbackTaggingPrompt, buildTextureGenerationPrompt } from './promptBuilder';
+import {
+  buildFallbackTaggingPrompt,
+  buildTextureGenerationPrompt,
+  normalizeHexColor,
+} from './promptBuilder';
 import { buildDualSurfaceCues } from './surfaceCueBuilder';
 import {
   base64ToBlob,
@@ -270,6 +274,7 @@ export interface GenerateMaterialRequest {
   height: number;
   seamless: boolean;
   supplementalRequest?: string;
+  targetHex?: string;
   settings: StudioSettings;
   hasServerApiKey: boolean;
   onStatus?: (stage: string) => void;
@@ -282,6 +287,7 @@ export async function generateNewMaterial(
   req.onStatus?.(st.preparingCues);
   const cues = await buildDualSurfaceCues(req.sourceImage.blob, req.samplePoint);
   const { aspectRatio, imageSize } = selectNanoBananaImageConfig(req.width, req.height);
+  const normalizedHex = normalizeHexColor(req.targetHex) ?? undefined;
   const prompt = buildTextureGenerationPrompt({
     mode: 'initial',
     width: req.width,
@@ -289,6 +295,7 @@ export async function generateNewMaterial(
     seamless: req.seamless,
     samplePoint: req.samplePoint,
     supplementalRequest: req.supplementalRequest,
+    targetHex: normalizedHex,
     locale: req.settings.language,
   });
 
@@ -326,9 +333,17 @@ export async function generateNewMaterial(
     ...(supportsThinkingConfig(resolvedModel)
       ? { thinkingLevel: req.settings.thinkingLevel }
       : {}),
+    ...(normalizedHex ? { targetHex: normalizedHex } : {}),
   };
 
   req.onStatus?.(st.caching);
+  const initialNotes = [
+    normalizedHex ? `Target HEX ${normalizedHex}` : '',
+    req.supplementalRequest?.trim() ?? '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   const { material, version } = await createMaterialWithVersion({
     name: suggestedName ?? `${metadata.primaryColor} ${metadata.subMaterial}`,
     sourceImageId: req.sourceImage.id,
@@ -336,7 +351,7 @@ export async function generateNewMaterial(
     metadata,
     textureBlob: exactBlob,
     generationParams,
-    note: req.supplementalRequest?.trim() ?? '',
+    note: initialNotes,
   });
 
   return { material, version };
@@ -451,6 +466,99 @@ export async function iterateMaterialVersion(
       colorFamily: metadata.colorFamily,
       finish: metadata.finish,
       renderHints: metadata.renderHints,
+    },
+  });
+}
+
+export interface RecolorMaterialRequest {
+  material: MaterialRecord;
+  baseVersion: MaterialVersionRecord;
+  targetHex: string;
+  settings: StudioSettings;
+  hasServerApiKey: boolean;
+  onStatus?: (stage: string) => void;
+}
+
+/**
+ * Physically re-pigments an approved texture to an exact target HEX code using
+ * Nano Banana 3's native HEX color targeting while preserving grain, weave, and grout.
+ */
+export async function recolorMaterialWithHex(
+  req: RecolorMaterialRequest
+): Promise<{ material: MaterialRecord; version: MaterialVersionRecord }> {
+  const normalizedHex = normalizeHexColor(req.targetHex);
+  if (!normalizedHex) {
+    throw new Error('Enter a valid 6-digit HEX color (e.g. #D8CFC2).');
+  }
+
+  const st = getMessages(req.settings.language).status;
+  req.onStatus?.(st.preparingIteration);
+
+  const activeBlobRec = await getImageBlob(req.baseVersion.baseBlobId);
+  if (!activeBlobRec) {
+    throw new Error('Current texture blob missing from browser cache.');
+  }
+
+  const losslessInput = await prepareLosslessInputPng(activeBlobRec.blob, 2048);
+  const { width, height, seamless } = req.baseVersion.generationParams;
+  const { aspectRatio, imageSize } = selectNanoBananaImageConfig(width, height);
+
+  const prompt = buildTextureGenerationPrompt({
+    mode: 'recolor',
+    width,
+    height,
+    seamless,
+    samplePoint: req.material.samplePoint,
+    targetHex: normalizedHex,
+    locale: req.settings.language,
+  });
+
+  req.onStatus?.(st.recoloringHex(normalizedHex));
+  const raw = await invokeNanoBanana({
+    settings: req.settings,
+    hasServerApiKey: req.hasServerApiKey,
+    prompt,
+    images: [losslessInput],
+    aspectRatio,
+    imageSize,
+  });
+
+  req.onStatus?.(st.resampling(width, height));
+  const rawBlob = base64ToBlob(raw.imageBase64, raw.mimeType);
+  const exactBlob = await resampleTextureBlob(rawBlob, width, height);
+
+  req.onStatus?.(st.updatingMetadata);
+  const { metadata } = await resolveMetadataWithFallback({
+    rawText: raw.text,
+    textureBlob: exactBlob,
+    settings: req.settings,
+    hasServerApiKey: req.hasServerApiKey,
+  });
+
+  const activeModel = getActiveModelId(req.settings);
+  const generationParams: GenerationParams = {
+    width,
+    height,
+    seamless,
+    model: activeModel,
+    ...(supportsThinkingConfig(activeModel)
+      ? { thinkingLevel: req.settings.thinkingLevel }
+      : {}),
+    targetHex: normalizedHex,
+  };
+
+  req.onStatus?.(st.savingVersion);
+  return addMaterialVersion({
+    materialId: req.material.id,
+    parentVersionId: req.baseVersion.id,
+    kind: 'recolor',
+    note: `HEX ${normalizedHex}`,
+    generationParams,
+    textureBlob: exactBlob,
+    metadataPatch: {
+      dominantHexes: metadata.dominantHexes,
+      primaryColor: metadata.primaryColor,
+      colorFamily: metadata.colorFamily,
     },
   });
 }

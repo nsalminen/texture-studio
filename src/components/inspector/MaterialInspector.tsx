@@ -29,7 +29,7 @@ import {
   renderRasterToCanvas,
   type CachedSourceRaster,
 } from '../../lib/imageAdjustments';
-import { iterateMaterialVersion } from '../../lib/nanoBananaClient';
+import { iterateMaterialVersion, recolorMaterialWithHex } from '../../lib/nanoBananaClient';
 import { generatePbrMapsForVersion } from '../../lib/pbrGenerator';
 import {
   DEFAULT_ADJUSTMENTS,
@@ -288,6 +288,30 @@ export function MaterialInspector({
       await refreshVersions();
     } catch (err) {
       setIterationError(err instanceof Error ? err.message : 'Iteration failed.');
+      setInspectorTab('versions');
+    } finally {
+      setIsIterating(false);
+      setIterationStatus('');
+    }
+  };
+
+  const handleRecolorHex = async (targetHex: string) => {
+    setIsIterating(true);
+    setIterationError(null);
+    setIterationStatus(t.status.recoloringHex(targetHex));
+    try {
+      await recolorMaterialWithHex({
+        material,
+        baseVersion: activeVersion,
+        targetHex,
+        settings,
+        hasServerApiKey,
+        onStatus: setIterationStatus,
+      });
+      await onDataMutated();
+      await refreshVersions();
+    } catch (err) {
+      setIterationError(err instanceof Error ? err.message : 'HEX recolor failed.');
       setInspectorTab('versions');
     } finally {
       setIsIterating(false);
@@ -653,6 +677,7 @@ export function MaterialInspector({
                 onDuplicateFromVersion={handleDuplicateFromVersion}
                 onDeleteVersion={handleDeleteVersion}
                 onIterate={(opts) => void handleIterate(opts)}
+                onRecolorHex={(hex) => void handleRecolorHex(hex)}
                 onContinueInSurfacePicker={() => onContinueInPicker(material.id)}
               />
             )}

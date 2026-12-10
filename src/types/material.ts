@@ -169,9 +169,10 @@ export interface GenerationParams {
   seamless: boolean;
   model: string;
   thinkingLevel?: StudioThinkingLevel;
+  targetHex?: string;
 }
 
-export type VersionKind = 'initial' | 'redo' | 'refine' | 'adjust' | 'duplicate';
+export type VersionKind = 'initial' | 'redo' | 'refine' | 'adjust' | 'duplicate' | 'recolor';
 
 export interface SourceImageRecord {
   /** SHA-256 content hash of original image bytes (deduplication key). */

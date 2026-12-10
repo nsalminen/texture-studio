@@ -91,6 +91,9 @@ export interface Messages {
     customSize: string;
     seamlessTitle: string;
     seamlessDesc: string;
+    hexLockTitle: string;
+    hexLockDesc: string;
+    hexPlaceholder: string;
     directionLabel: string;
     optional: string;
     directionPlaceholder: string;
@@ -281,6 +284,9 @@ export interface Messages {
     supplementalPlaceholder: string;
     refineBtn: (v: number) => string;
     redoFromSource: string;
+    recolorTitle: string;
+    recolorHint: string;
+    recolorBtn: string;
     historyTitle: (n: number) => string;
     clickToSwitch: string;
     branchTooltip: (v: number) => string;
@@ -295,6 +301,7 @@ export interface Messages {
     preparingIteration: string;
     regeneratingVariation: string;
     applyingRefinement: string;
+    recoloringHex: (hex: string) => string;
     updatingMetadata: string;
     savingVersion: string;
   };

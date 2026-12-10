@@ -12,6 +12,7 @@ import {
 import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { getImageBlob } from '../../lib/db';
+import { normalizeHexColor } from '../../lib/promptBuilder';
 import { formatPhysicalScale } from '../../lib/units';
 import type {
   ImageBlobRecord,
@@ -37,6 +38,7 @@ interface GenerationPanelProps {
     height: number;
     seamless: boolean;
     supplementalRequest: string;
+    targetHex?: string;
   }) => void;
   onIterate: (opts: {
     mode: 'redo' | 'refine';
@@ -70,6 +72,8 @@ export function GenerationPanel({
   const [height, setHeight] = useState(settings.defaultSize);
   const [customDims, setCustomDims] = useState(false);
   const [seamless, setSeamless] = useState(settings.defaultSeamless);
+  const [useTargetHex, setUseTargetHex] = useState(false);
+  const [targetHex, setTargetHex] = useState('#D8CFC2');
   const [initialNote, setInitialNote] = useState('');
   const [supplementalNote, setSupplementalNote] = useState('');
   const [refineFromCurrent, setRefineFromCurrent] = useState(true);
@@ -110,11 +114,13 @@ export function GenerationPanel({
   const handleSubmitInitial = (e: React.FormEvent) => {
     e.preventDefault();
     if (!samplePoint || isGenerating) return;
+    const resolvedHex = useTargetHex ? normalizeHexColor(targetHex) ?? undefined : undefined;
     onGenerate({
       width: clampDim(width),
       height: clampDim(height),
       seamless,
       supplementalRequest: initialNote.trim(),
+      targetHex: resolvedHex,
     });
   };
 
@@ -261,6 +267,58 @@ export function GenerationPanel({
             />
           </button>
         </div>
+
+        {/* Optional Exact HEX Pigment Lock (Nano Banana 3) */}
+        {!activeMaterial && (
+          <div className="rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-3 py-2">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[12px] font-medium text-[#141414]">{t.generate.hexLockTitle}</p>
+                <p className="text-[10.5px] text-[#8a8a84]">{t.generate.hexLockDesc}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={useTargetHex}
+                onClick={() => {
+                  if (!useTargetHex && samplePoint?.sampledHex) {
+                    setTargetHex(samplePoint.sampledHex);
+                  }
+                  setUseTargetHex((v) => !v);
+                }}
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                  useTargetHex ? 'bg-[#141414]' : 'bg-[#d4d4d0]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                    useTargetHex ? 'translate-x-4.5' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {useTargetHex && (
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  type="color"
+                  value={normalizeHexColor(targetHex) ?? '#D8CFC2'}
+                  onChange={(e) => setTargetHex(e.target.value.toUpperCase())}
+                  className="h-7 w-9 shrink-0 cursor-pointer rounded border border-[#eaeae7] bg-white p-0.5"
+                  aria-label={t.generate.hexLockTitle}
+                />
+                <input
+                  type="text"
+                  value={targetHex}
+                  onChange={(e) => setTargetHex(e.target.value.toUpperCase())}
+                  placeholder={t.generate.hexPlaceholder}
+                  maxLength={7}
+                  className="min-w-0 flex-1 rounded-md border border-[#eaeae7] bg-white px-2.5 py-1 font-mono text-[12px] text-[#141414] focus:border-[#141414] focus:outline-none"
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Initial Generate Form */}
         {!activeMaterial && (

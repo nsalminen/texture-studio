@@ -7,13 +7,31 @@ import {
 import type { Locale } from '../types/settings';
 
 export interface TexturePromptOptions {
-  mode: 'initial' | 'redo' | 'refine';
+  mode: 'initial' | 'redo' | 'refine' | 'recolor';
   width: number;
   height: number;
   seamless: boolean;
   samplePoint: SamplePoint | null;
   supplementalRequest?: string;
+  targetHex?: string;
   locale?: Locale;
+}
+
+export function normalizeHexColor(raw?: string): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(cleaned)) {
+    const expanded = cleaned
+      .split('')
+      .map((c) => c + c)
+      .join('')
+      .toUpperCase();
+    return `#${expanded}`;
+  }
+  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return `#${cleaned.toUpperCase()}`;
+  }
+  return null;
 }
 
 function buildMetadataJsonInstructions(locale: Locale = 'en'): string {
@@ -44,7 +62,17 @@ function buildMetadataJsonInstructions(locale: Locale = 'en'): string {
 }
 
 export function buildTextureGenerationPrompt(options: TexturePromptOptions): string {
-  const { mode, width, height, seamless, samplePoint, supplementalRequest, locale = 'en' } = options;
+  const {
+    mode,
+    width,
+    height,
+    seamless,
+    samplePoint,
+    supplementalRequest,
+    targetHex,
+    locale = 'en',
+  } = options;
+  const normalizedHex = normalizeHexColor(targetHex);
 
   const coordSummary = samplePoint
     ? samplePoint.region
@@ -77,9 +105,28 @@ ${seamlessDirectives}
 - TARGET OUTPUT FORMAT: Designed for a ${width}×${height} px diffuse texture map.
 `.trim();
 
+  const hexBlock = normalizedHex
+    ? `\nEXACT HEX PIGMENT TARGET (${normalizedHex}):\nMatch the material's primary unlit intrinsic base pigment precisely to HEX ${normalizedHex} under neutral diffused lighting. Preserve authentic physical micro-variation, natural wood grain/veining contrast, textile weave shadows, and realistic neutral mortar/grout joints—do NOT flatten the texture into a uniform solid color block.`
+    : '';
+
   const noteBlock = supplementalRequest?.trim()
     ? `\nDESIGNER SUPPLEMENTAL REQUEST:\n${supplementalRequest.trim()}\nPrioritize fulfilling this request while maintaining strict de-lit albedo accuracy and uniform studio lighting.`
     : '';
+
+  if (mode === 'recolor') {
+    return `You are a senior architectural visualization (ArchViz) PBR texture artist performing precision physical re-pigmentation for interior designers using SketchUp, V-Ray, and Enscape.
+
+REFERENCE INPUT PROVIDED:
+- Image 1: The finalized, approved architectural diffuse texture map.
+
+TASK:
+Re-pigment Image 1 so the primary material base color matches HEX ${normalizedHex ?? '#D8CFC2'} with exact color fidelity while keeping the EXACT physical structure, plank/tile geometry, wood grain, mineral veining, weave threads, grout lines, and seamless edge alignment of Image 1 completely intact.
+${hexBlock}${noteBlock}
+
+${coreQualityRules}
+
+${buildMetadataJsonInstructions(locale)}`;
+  }
 
   if (mode === 'refine') {
     return `You are a senior architectural visualization (ArchViz) PBR texture artist producing physically accurate Diffuse/Albedo maps for interior designers using SketchUp, V-Ray, and Enscape.
@@ -113,7 +160,7 @@ REFERENCE INPUTS PROVIDED:
 
 TASK:
 Synthesize a studio-grade, completely de-lit, reflection-free PBR diffuse texture map faithfully representing the TRUE physical material of the marked surface.${redoHint}
-${noteBlock}
+${hexBlock}${noteBlock}
 
 ${physicalDelightingRules}
 
