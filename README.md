@@ -15,7 +15,7 @@ A minimal material & diffuse texture studio powered by Google **Nano Banana** (G
 - **Deduplicated Browser Cache & Version Control**: IndexedDB with SHA-256 content-addressed deduplication—shared reference photos and base texture blobs are never duplicated across multi-surface extractions, color adjustments, or library duplicates, with reference-counted garbage collection.
 - **Material Inspector**:
   - **Non-destructive Adjustments**: Hue, Saturation, Brightness, Contrast, Warmth/Temp, and Exposure with live before/after split compare and zero-copy version snapshots.
-  - **Seamless Tile Check**: `2×2`–`6×6` tiled view, **50% Seam Offset** verification, seam guides, and one-click Nano Banana seam refinement.
+  - **Seamless Tile Check**: `2×2`–`6×6` tiled view, **50% Seam Offset** verification, seam guides, real-time edge continuity & lighting evenness diagnostics, one-click **Nano Banana 3 hard-mask Roll-and-Heal** seam repair, and wrap-safe toroidal resampling + PBR border stitching.
   - **Interactive 3D Cube Preview**: Real-time Three.js WebGL cube (plus Sphere & Wall Plane), UV repeat scale, roughness preview, and `5500K` / `3000K` / `Neutral` studio lighting.
 - **English & Korean Localization**: Switch cleanly between English (default) and Korean (`한국어`) in Settings.
 - **SketchUp / V-Ray / Enscape Export**: Download full-resolution baked **PNG**, **JPG**, or native **SketchUp `.skm`** archives with real-world physical tile scale embedded in `document.xml`.

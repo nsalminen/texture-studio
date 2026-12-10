@@ -199,6 +199,12 @@ export interface Messages {
     fixSeamsBtn: string;
     makeSeamlessBtn: string;
     fixSeamsTitle: string;
+    seamGood: string;
+    seamMinor: string;
+    seamVisible: string;
+    lightingUneven: string;
+    flattenLightingBtn: string;
+    flattenLightingTitle: string;
     orbitHint: string;
     spinBtn: string;
     resetCamera: string;

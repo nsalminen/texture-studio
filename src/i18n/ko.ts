@@ -218,7 +218,15 @@ export const koMessages: Messages = {
     seamLinesTitle: '타일 경계 가이드선 표시',
     fixSeamsBtn: '이음새 보정',
     makeSeamlessBtn: '심리스 변환',
-    fixSeamsTitle: 'Nano Banana로 눈에 띄는 이음새를 매끄럽게 보정',
+    fixSeamsTitle:
+      '타일을 50% 이동 후 Nano Banana 3 하드 마스크로 중앙 이음새만 정밀 보정하고 외곽 모서리를 유지합니다',
+    seamGood: '심리스 · 경계 자연스러움',
+    seamMinor: '미세한 이음새 감지됨',
+    seamVisible: '뚜렷한 이음새 감지됨',
+    lightingUneven: '조명 편차 감지됨',
+    flattenLightingBtn: '조명 균일화',
+    flattenLightingTitle:
+      '패턴 구조를 유지한 채 타일 사분면의 밝기 편차를 Nano Banana로 균일하게 맞춥니다',
     orbitHint: '드래그하여 회전 · 스크롤 확대/축소',
     spinBtn: '자동 회전',
     resetCamera: '시점 초기화',

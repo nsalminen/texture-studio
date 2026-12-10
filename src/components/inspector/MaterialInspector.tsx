@@ -30,6 +30,7 @@ import {
   type CachedSourceRaster,
 } from '../../lib/imageAdjustments';
 import {
+  healTextureSeams,
   iterateMaterialVersion,
   recolorMaterialWithHex,
   upscaleMaterialVersion,
@@ -347,6 +348,58 @@ export function MaterialInspector({
     }
   };
 
+  const handleHealSeams = async () => {
+    setIsIterating(true);
+    setIterationError(null);
+    setIterationStatus(t.status.healingSeams);
+    try {
+      await healTextureSeams({
+        material,
+        baseVersion: activeVersion,
+        settings,
+        hasServerApiKey,
+        onStatus: setIterationStatus,
+      });
+      await onDataMutated();
+      await refreshVersions();
+    } catch (err) {
+      setIterationError(err instanceof Error ? err.message : 'Seam healing failed.');
+      setInspectorTab('versions');
+    } finally {
+      setIsIterating(false);
+      setIterationStatus('');
+    }
+  };
+
+  const handleFlattenLighting = async () => {
+    setIsIterating(true);
+    setIterationError(null);
+    setIterationStatus(t.status.flatteningLighting);
+    try {
+      await iterateMaterialVersion({
+        material,
+        baseVersion: activeVersion,
+        mode: 'refine',
+        width: activeVersion.generationParams.width,
+        height: activeVersion.generationParams.height,
+        seamless: activeVersion.generationParams.seamless,
+        supplementalRequest:
+          'Flatten all low-frequency lighting, exposure ramps, and shadow gradients across all four quadrants so the entire tile has uniform neutral overcast diffuse albedo luminance without changing pattern geometry.',
+        settings,
+        hasServerApiKey,
+        onStatus: setIterationStatus,
+      });
+      await onDataMutated();
+      await refreshVersions();
+    } catch (err) {
+      setIterationError(err instanceof Error ? err.message : 'Lighting equalization failed.');
+      setInspectorTab('versions');
+    } finally {
+      setIsIterating(false);
+      setIterationStatus('');
+    }
+  };
+
   const handleGeneratePbrMaps = async (mapTypes: PbrMapType[]) => {
     setIsGeneratingPbr(true);
     setPbrError(null);
@@ -605,18 +658,10 @@ export function MaterialInspector({
               adjustedCanvas={adjustedCanvasRef.current}
               seamless={activeVersion.generationParams.seamless}
               renderTick={renderTick}
+              canUseAi={hasApiKey}
               isIterating={isIterating}
-              onFixSeams={
-                hasApiKey
-                  ? () =>
-                      void handleIterate({
-                        mode: 'refine',
-                        forceSeamless: true,
-                        supplementalRequest:
-                          'Eliminate all visible edge seams and brightness falloff along the borders so top-to-bottom and left-to-right edges wrap seamlessly with uniform density when tiled.',
-                      })
-                  : undefined
-              }
+              onFixSeams={() => void handleHealSeams()}
+              onFlattenLighting={() => void handleFlattenLighting()}
             />
           ) : (
             <CubePreview3D

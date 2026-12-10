@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { Grid2X2, Move, Wand2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Grid2X2, Move, Sun, Wand2 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
+import { analyzeCanvasSeamContinuity } from '../../lib/seamlessMath';
 
 interface TileCheckViewportProps {
   adjustedCanvas: HTMLCanvasElement | null;
   seamless: boolean;
   renderTick: number;
+  canUseAi?: boolean;
   onFixSeams?: () => void;
+  onFlattenLighting?: () => void;
   isIterating?: boolean;
 }
 
@@ -16,7 +19,9 @@ export function TileCheckViewport({
   adjustedCanvas,
   seamless,
   renderTick,
+  canUseAi = true,
   onFixSeams,
+  onFlattenLighting,
   isIterating,
 }: TileCheckViewportProps) {
   const { t } = useI18n();
@@ -24,6 +29,11 @@ export function TileCheckViewport({
   const [repeats, setRepeats] = useState<(typeof REPEAT_OPTIONS)[number]>(3);
   const [offsetHalf, setOffsetHalf] = useState(false);
   const [showGuides, setShowGuides] = useState(false);
+
+  const diagnostics = useMemo(() => {
+    void renderTick;
+    return adjustedCanvas ? analyzeCanvasSeamContinuity(adjustedCanvas) : null;
+  }, [adjustedCanvas, renderTick]);
 
   useEffect(() => {
     const outCanvas = stageCanvasRef.current;
@@ -88,8 +98,47 @@ export function TileCheckViewport({
     }
   }, [adjustedCanvas, repeats, offsetHalf, showGuides, renderTick]);
 
+  const seamStatusDot =
+    diagnostics?.rating === 'good'
+      ? 'bg-emerald-500'
+      : diagnostics?.rating === 'minor'
+        ? 'bg-amber-500'
+        : 'bg-rose-500';
+
+  const seamStatusLabel =
+    diagnostics?.rating === 'good'
+      ? t.inspector.seamGood
+      : diagnostics?.rating === 'minor'
+        ? t.inspector.seamMinor
+        : t.inspector.seamVisible;
+
+  const emphasizeHeal = !seamless || (diagnostics !== null && diagnostics.rating !== 'good');
+
   return (
     <div className="studio-stage-grid relative flex h-full min-h-0 flex-1 flex-col items-center justify-center overflow-hidden p-4">
+      {/* Live Objective Seam & Lighting Diagnostics Badge */}
+      {diagnostics && (
+        <div className="pointer-events-auto absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
+          <div
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#eaeae7] bg-white/95 px-2.5 py-1 text-[11px] font-medium text-[#141414] shadow-xs backdrop-blur-xs"
+            title={`H ${diagnostics.horizontalRatio}× · V ${diagnostics.verticalRatio}× · ΔEdge ${diagnostics.maxEdgeStripDelta}`}
+          >
+            <span className={`h-2 w-2 shrink-0 rounded-full ${seamStatusDot}`} />
+            <span>{seamStatusLabel}</span>
+          </div>
+
+          {!diagnostics.lightingEven && (
+            <div
+              className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50/95 px-2.5 py-1 text-[11px] font-medium text-amber-800 shadow-xs backdrop-blur-xs"
+              title={`ΔLuma ${diagnostics.quadrantLumaSpread}`}
+            >
+              <Sun className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+              <span>{t.inspector.lightingUneven}</span>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Tiled Surface Canvas */}
       <div className="flex min-h-0 max-w-full flex-1 items-center justify-center">
         <div className="relative max-h-full max-w-full overflow-hidden rounded-lg border border-[#eaeae7] bg-white shadow-[0_6px_24px_rgba(0,0,0,0.06)]">
@@ -98,7 +147,7 @@ export function TileCheckViewport({
             className="block max-h-[calc(100vh-232px)] max-w-full object-contain"
           />
           {offsetHalf && (
-            <span className="pointer-events-none absolute top-2.5 left-2.5 rounded bg-[#141414]/80 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs">
+            <span className="pointer-events-none absolute bottom-2.5 left-2.5 rounded bg-[#141414]/80 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs">
               {t.inspector.offsetActiveNotice}
             </span>
           )}
@@ -157,19 +206,37 @@ export function TileCheckViewport({
           {t.inspector.seamLinesBtn}
         </button>
 
-        {onFixSeams && (
+        {(onFixSeams || (diagnostics && !diagnostics.lightingEven && onFlattenLighting)) && (
           <>
             <span className="h-4 w-[1px] bg-[#eaeae7]" />
-            <button
-              type="button"
-              disabled={isIterating}
-              onClick={onFixSeams}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:opacity-45"
-              title={t.inspector.fixSeamsTitle}
-            >
-              <Wand2 className="h-3.5 w-3.5" strokeWidth={1.6} />
-              {seamless ? t.inspector.fixSeamsBtn : t.inspector.makeSeamlessBtn}
-            </button>
+            {diagnostics && !diagnostics.lightingEven && onFlattenLighting && (
+              <button
+                type="button"
+                disabled={!canUseAi || isIterating}
+                onClick={onFlattenLighting}
+                className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-[11.5px] font-medium text-amber-900 transition-colors hover:border-amber-400 hover:bg-amber-50 disabled:opacity-45"
+                title={canUseAi ? t.inspector.flattenLightingTitle : t.nav.apiRequired}
+              >
+                <Sun className="h-3.5 w-3.5" strokeWidth={1.6} />
+                {t.inspector.flattenLightingBtn}
+              </button>
+            )}
+            {onFixSeams && (
+              <button
+                type="button"
+                disabled={!canUseAi || isIterating}
+                onClick={onFixSeams}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors disabled:opacity-45 ${
+                  emphasizeHeal
+                    ? 'border-[#141414] bg-[#141414] text-white hover:bg-[#2a2a28]'
+                    : 'border-[#eaeae7] bg-[#fafaf9] text-[#141414] hover:border-[#141414] hover:bg-white'
+                }`}
+                title={canUseAi ? t.inspector.fixSeamsTitle : t.nav.apiRequired}
+              >
+                <Wand2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                {seamless ? t.inspector.fixSeamsBtn : t.inspector.makeSeamlessBtn}
+              </button>
+            )}
           </>
         )}
       </div>
