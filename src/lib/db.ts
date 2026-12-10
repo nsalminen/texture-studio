@@ -868,3 +868,127 @@ export async function getStorageStats(): Promise<StorageStats> {
     deduplicatedBytesSaved,
   };
 }
+
+export interface LibrarySnapshot {
+  materials: MaterialRecord[];
+  versions: MaterialVersionRecord[];
+  imageBlobs: ImageBlobRecord[];
+  sourceImages: SourceImageRecord[];
+}
+
+export interface LibraryImportSummary {
+  importedMaterials: number;
+  skippedMaterials: number;
+  importedVersions: number;
+  importedSources: number;
+}
+
+/**
+ * Reads the entire deduplicated library (materials, versions, unique texture/PBR blobs,
+ * and unique reference photos) in a single consistent IndexedDB snapshot.
+ */
+export async function exportLibrarySnapshot(): Promise<LibrarySnapshot> {
+  const db = await openDatabase();
+  const tx = db.transaction(
+    [STORES.MATERIALS, STORES.VERSIONS, STORES.IMAGE_BLOBS, STORES.SOURCE_IMAGES],
+    'readonly'
+  );
+
+  const [materials, versions, imageBlobs, sourceImages] = await Promise.all([
+    reqToPromise<MaterialRecord[]>(tx.objectStore(STORES.MATERIALS).getAll()),
+    reqToPromise<MaterialVersionRecord[]>(tx.objectStore(STORES.VERSIONS).getAll()),
+    reqToPromise<ImageBlobRecord[]>(tx.objectStore(STORES.IMAGE_BLOBS).getAll()),
+    reqToPromise<SourceImageRecord[]>(tx.objectStore(STORES.SOURCE_IMAGES).getAll()),
+  ]);
+
+  return { materials, versions, imageBlobs, sourceImages };
+}
+
+/**
+ * Restores and merges a library snapshot into IndexedDB without duplicating existing
+ * SHA-256 blobs, source photos, materials, or versions.
+ */
+export async function importLibrarySnapshot(
+  snapshot: LibrarySnapshot
+): Promise<LibraryImportSummary> {
+  const db = await openDatabase();
+  const tx = db.transaction(
+    [STORES.MATERIALS, STORES.VERSIONS, STORES.IMAGE_BLOBS, STORES.SOURCE_IMAGES],
+    'readwrite'
+  );
+
+  const matStore = tx.objectStore(STORES.MATERIALS);
+  const verStore = tx.objectStore(STORES.VERSIONS);
+  const blobStore = tx.objectStore(STORES.IMAGE_BLOBS);
+  const sourceStore = tx.objectStore(STORES.SOURCE_IMAGES);
+
+  const [existingMats, existingVers, existingBlobs, existingSources] = await Promise.all([
+    reqToPromise<MaterialRecord[]>(matStore.getAll()),
+    reqToPromise<MaterialVersionRecord[]>(verStore.getAll()),
+    reqToPromise<ImageBlobRecord[]>(blobStore.getAll()),
+    reqToPromise<SourceImageRecord[]>(sourceStore.getAll()),
+  ]);
+
+  const matIds = new Set(existingMats.map((m) => m.id));
+  const verIds = new Set(existingVers.map((v) => v.id));
+  const blobIds = new Set(existingBlobs.map((b) => b.id));
+  const sourceIds = new Set(existingSources.map((s) => s.id));
+
+  let importedSources = 0;
+  for (const src of snapshot.sourceImages) {
+    if (!sourceIds.has(src.id)) {
+      sourceStore.put(src);
+      sourceIds.add(src.id);
+      importedSources++;
+    }
+  }
+
+  for (const blobRec of snapshot.imageBlobs) {
+    if (!blobIds.has(blobRec.id)) {
+      blobStore.put(blobRec);
+      blobIds.add(blobRec.id);
+    }
+  }
+
+  let importedVersions = 0;
+  const importedVersionsByMat = new Map<string, MaterialVersionRecord[]>();
+  for (const ver of snapshot.versions) {
+    if (!blobIds.has(ver.baseBlobId)) continue;
+    if (!verIds.has(ver.id)) {
+      verStore.put(ver);
+      verIds.add(ver.id);
+      importedVersions++;
+    }
+    const list = importedVersionsByMat.get(ver.materialId) ?? [];
+    list.push(ver);
+    importedVersionsByMat.set(ver.materialId, list);
+  }
+
+  let importedMaterials = 0;
+  let skippedMaterials = 0;
+  for (const mat of snapshot.materials) {
+    if (matIds.has(mat.id)) {
+      skippedMaterials++;
+      continue;
+    }
+    const matVers = importedVersionsByMat.get(mat.id) ?? [];
+    if (matVers.length === 0) continue;
+    const activeValid = matVers.some((v) => v.id === mat.activeVersionId);
+    const resolvedMat: MaterialRecord = {
+      ...mat,
+      sourceImageId: mat.sourceImageId && sourceIds.has(mat.sourceImageId) ? mat.sourceImageId : null,
+      activeVersionId: activeValid ? mat.activeVersionId : matVers[0].id,
+    };
+    matStore.put(resolvedMat);
+    matIds.add(resolvedMat.id);
+    importedMaterials++;
+  }
+
+  await txDone(tx);
+  return {
+    importedMaterials,
+    skippedMaterials,
+    importedVersions,
+    importedSources,
+  };
+}

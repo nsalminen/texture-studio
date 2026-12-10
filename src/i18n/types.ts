@@ -123,6 +123,15 @@ export interface Messages {
     emptyBody: string;
     sampleFirst: string;
     importSwatch: string;
+    importAll: string;
+    exportAll: string;
+    importAllTooltip: string;
+    exportAllTooltip: string;
+    exportingAll: string;
+    importingAll: string;
+    exportedAllNotice: (count: number) => string;
+    importedAllNotice: (imported: number, skipped: number) => string;
+    importAllError: string;
     newMaterial: string;
     materialCount: (n: number) => string;
     filteredCount: (shown: number, total: number) => string;

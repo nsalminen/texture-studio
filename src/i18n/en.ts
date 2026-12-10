@@ -142,6 +142,24 @@ export const enMessages: Messages = {
     emptyBody: 'Sample any surface from a reference photo to build your material library.',
     sampleFirst: 'Sample a Surface',
     importSwatch: 'Import Swatch',
+    importAll: 'Import All',
+    exportAll: 'Export All',
+    importAllTooltip: 'Restore or merge materials from a Texture Studio backup (.zip)',
+    exportAllTooltip: 'Download your entire library as a single backup file (.zip)',
+    exportingAll: 'Exporting…',
+    importingAll: 'Importing…',
+    exportedAllNotice: (count) =>
+      `Exported ${count} ${count === 1 ? 'material' : 'materials'}`,
+    importedAllNotice: (imported, skipped) => {
+      if (imported === 0 && skipped > 0) {
+        return `All ${skipped} ${skipped === 1 ? 'material is' : 'materials are'} already in your library`;
+      }
+      if (skipped > 0) {
+        return `Imported ${imported} new ${imported === 1 ? 'material' : 'materials'} (${skipped} already in library)`;
+      }
+      return `Imported ${imported} ${imported === 1 ? 'material' : 'materials'}`;
+    },
+    importAllError: 'Please choose a valid Texture Studio library backup (.zip).',
     newMaterial: 'New Material',
     materialCount: (n) => `${n} ${n === 1 ? 'Material' : 'Materials'}`,
     filteredCount: (shown, total) => `${shown} of ${total} Materials`,

@@ -16,6 +16,7 @@ import {
   listSourceImages,
   updateMaterial,
 } from './lib/db';
+import { exportAllLibraryToZip, importLibraryArchiveZip } from './lib/libraryArchive';
 import { generateNewMaterial, iterateMaterialVersion } from './lib/nanoBananaClient';
 import { fetchServerConfig, loadSettings, saveSettings } from './lib/settings';
 import { importExistingSwatch } from './lib/sourceIngest';
@@ -341,6 +342,12 @@ export function App() {
             onToggleFavorite={handleToggleFavorite}
             onDeleteMaterial={handleDeleteMaterial}
             onImportSwatch={(file) => void handleImportSwatch(file)}
+            onExportAll={() => exportAllLibraryToZip()}
+            onImportAll={async (file) => {
+              const summary = await importLibraryArchiveZip(file);
+              await refreshData();
+              return summary;
+            }}
             onGoToCreate={() => setActiveTab('create')}
             onOpenSourceInCreate={handleOpenSourceInCreate}
           />

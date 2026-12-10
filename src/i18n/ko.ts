@@ -141,6 +141,23 @@ export const koMessages: Messages = {
     emptyBody: '레퍼런스 사진에서 표면을 추출해 나만의 재질 라이브러리를 구성해 보세요.',
     sampleFirst: '첫 표면 추출하기',
     importSwatch: '스와치 가져오기',
+    importAll: '전체 가져오기',
+    exportAll: '전체 내보내기',
+    importAllTooltip: 'Texture Studio 백업 파일(.zip)에서 전체 재질을 가져오거나 병합합니다',
+    exportAllTooltip: '라이브러리 전체를 하나의 백업 파일(.zip)로 저장합니다',
+    exportingAll: '내보내는 중…',
+    importingAll: '가져오는 중…',
+    exportedAllNotice: (count) => `재질 ${count}개를 백업 파일로 저장했습니다`,
+    importedAllNotice: (imported, skipped) => {
+      if (imported === 0 && skipped > 0) {
+        return `선택한 백업의 재질 ${skipped}개가 이미 라이브러리에 있습니다`;
+      }
+      if (skipped > 0) {
+        return `새 재질 ${imported}개를 가져왔습니다 (${skipped}개는 이미 있음)`;
+      }
+      return `재질 ${imported}개를 가져왔습니다`;
+    },
+    importAllError: '올바른 Texture Studio 라이브러리 백업(.zip) 파일을 선택해 주세요.',
     newMaterial: '새 재질',
     materialCount: (n) => `재질 ${n}개`,
     filteredCount: (shown, total) => `${total}개 중 ${shown}개 표시`,
