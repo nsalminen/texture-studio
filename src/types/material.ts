@@ -256,6 +256,24 @@ export interface MaterialVersionRecord {
   pbrMaps?: PbrMapRefs;
   adjustments: ImageAdjustments;
   createdAt: number;
+  /** Timestamp of last mutation (tone adjustments or PBR map attachment); falls back to createdAt. */
+  updatedAt?: number;
+}
+
+export interface TombstoneRecord {
+  /** Composite key: `mat_<id>`, `ver_<id>`, or `src_<id>` */
+  key: string;
+  entityType: 'material' | 'version' | 'source';
+  id: string;
+  deletedAt: number;
+}
+
+export function makeTombstoneKey(
+  entityType: 'material' | 'version' | 'source',
+  id: string
+): string {
+  const prefix = entityType === 'material' ? 'mat' : entityType === 'version' ? 'ver' : 'src';
+  return `${prefix}_${id}`;
 }
 
 export interface MaterialSummary {

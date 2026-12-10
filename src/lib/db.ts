@@ -1,6 +1,7 @@
 import {
   DEFAULT_ADJUSTMENTS,
   getAllVersionBlobIds,
+  makeTombstoneKey,
   type GenerationParams,
   type ImageAdjustments,
   type ImageBlobRecord,
@@ -13,19 +14,42 @@ import {
   type SamplePoint,
   type SourceImageRecord,
   type StorageStats,
+  type TombstoneRecord,
   type VersionKind,
 } from '../types/material';
 import { createThumbnailBlob, generateUuid, hashBlob } from './hash';
 
 const DEFAULT_DB_NAME = 'surface-studio-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORES = {
   SOURCE_IMAGES: 'sourceImages',
   IMAGE_BLOBS: 'imageBlobs',
   MATERIALS: 'materials',
   VERSIONS: 'versions',
+  TOMBSTONES: 'tombstones',
+  SYNC_META: 'syncMeta',
 } as const;
+
+type MutationListener = () => void;
+const mutationListeners = new Set<MutationListener>();
+
+export function subscribeLibraryMutations(listener: MutationListener): () => void {
+  mutationListeners.add(listener);
+  return () => {
+    mutationListeners.delete(listener);
+  };
+}
+
+function notifyLibraryMutated(): void {
+  for (const listener of mutationListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore subscriber errors so DB writes never fail
+    }
+  }
+}
 
 let activeDbName = DEFAULT_DB_NAME;
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -60,6 +84,15 @@ function openDatabase(dbName = activeDbName): Promise<IDBDatabase> {
         store.createIndex('materialId', 'materialId', { unique: false });
         store.createIndex('baseBlobId', 'baseBlobId', { unique: false });
         store.createIndex('createdAt', 'createdAt', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains(STORES.TOMBSTONES)) {
+        const store = db.createObjectStore(STORES.TOMBSTONES, { keyPath: 'key' });
+        store.createIndex('deletedAt', 'deletedAt', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains(STORES.SYNC_META)) {
+        db.createObjectStore(STORES.SYNC_META, { keyPath: 'key' });
       }
     };
 
@@ -148,6 +181,7 @@ export async function putSourceImage(
   const tx = db.transaction(STORES.SOURCE_IMAGES, 'readwrite');
   tx.objectStore(STORES.SOURCE_IMAGES).put(record);
   await txDone(tx);
+  notifyLibraryMutated();
 
   return { record, deduplicated: false };
 }
@@ -254,6 +288,7 @@ export async function createMaterialWithVersion(
     baseBlobId: imageBlob.id,
     adjustments: { ...(input.adjustments ?? DEFAULT_ADJUSTMENTS) },
     createdAt: now,
+    updatedAt: now,
   };
 
   const material: MaterialRecord = {
@@ -273,6 +308,7 @@ export async function createMaterialWithVersion(
   tx.objectStore(STORES.MATERIALS).put(material);
   tx.objectStore(STORES.VERSIONS).put(version);
   await txDone(tx);
+  notifyLibraryMutated();
 
   return { material, version, imageBlob };
 }
@@ -347,6 +383,7 @@ export async function addMaterialVersion(
     ...(inheritedPbrMaps ? { pbrMaps: inheritedPbrMaps } : {}),
     adjustments: { ...(input.adjustments ?? DEFAULT_ADJUSTMENTS) },
     createdAt: now,
+    updatedAt: now,
   };
 
   const updatedMaterial: MaterialRecord = {
@@ -362,6 +399,7 @@ export async function addMaterialVersion(
   verStore.put(version);
   matStore.put(updatedMaterial);
   await txDone(tx);
+  notifyLibraryMutated();
 
   return { material: updatedMaterial, version };
 }
@@ -381,19 +419,22 @@ export async function updateVersionAdjustments(
     throw new Error(`Version ${versionId} not found.`);
   }
 
+  const now = Date.now();
   const updated: MaterialVersionRecord = {
     ...existing,
     adjustments: { ...adjustments },
     ...(note !== undefined ? { note } : {}),
+    updatedAt: now,
   };
   verStore.put(updated);
 
   const mat = await reqToPromise<MaterialRecord | undefined>(matStore.get(existing.materialId));
   if (mat) {
-    matStore.put({ ...mat, updatedAt: Date.now() });
+    matStore.put({ ...mat, updatedAt: now });
   }
 
   await txDone(tx);
+  notifyLibraryMutated();
   return updated;
 }
 
@@ -440,15 +481,17 @@ export async function attachPbrMapsToVersion(
     ...storedRefs,
   };
 
+  const now = Date.now();
   const updated: MaterialVersionRecord = {
     ...existing,
     pbrMaps: nextPbrMaps,
+    updatedAt: now,
   };
   verStore.put(updated);
 
   const mat = await reqToPromise<MaterialRecord | undefined>(matStore.get(existing.materialId));
   if (mat) {
-    matStore.put({ ...mat, updatedAt: Date.now() });
+    matStore.put({ ...mat, updatedAt: now });
   }
 
   // Reclaim any replaced PBR blobs that now have zero remaining references
@@ -470,6 +513,7 @@ export async function attachPbrMapsToVersion(
   }
 
   await txDone(tx);
+  notifyLibraryMutated();
   return updated;
 }
 
@@ -515,6 +559,7 @@ export async function duplicateMaterial(
     ...(sourceVer.pbrMaps ? { pbrMaps: { ...sourceVer.pbrMaps } } : {}),
     adjustments: { ...sourceVer.adjustments },
     createdAt: now,
+    updatedAt: now,
   };
 
   const newMaterial: MaterialRecord = {
@@ -534,6 +579,7 @@ export async function duplicateMaterial(
   matStore.put(newMaterial);
   verStore.put(newVersion);
   await txDone(tx);
+  notifyLibraryMutated();
 
   return { material: newMaterial, version: newVersion };
 }
@@ -562,6 +608,7 @@ export async function setActiveVersion(
   };
   matStore.put(updated);
   await txDone(tx);
+  notifyLibraryMutated();
   return updated;
 }
 
@@ -584,6 +631,7 @@ export async function updateMaterial(
   };
   store.put(updated);
   await txDone(tx);
+  notifyLibraryMutated();
   return updated;
 }
 
@@ -628,12 +676,13 @@ export async function deleteVersion(
 ): Promise<{ deletedBlobId: string | null; nextActiveVersionId: string }> {
   const db = await openDatabase();
   const tx = db.transaction(
-    [STORES.MATERIALS, STORES.VERSIONS, STORES.IMAGE_BLOBS],
+    [STORES.MATERIALS, STORES.VERSIONS, STORES.IMAGE_BLOBS, STORES.TOMBSTONES],
     'readwrite'
   );
   const matStore = tx.objectStore(STORES.MATERIALS);
   const verStore = tx.objectStore(STORES.VERSIONS);
   const blobStore = tx.objectStore(STORES.IMAGE_BLOBS);
+  const tombStore = tx.objectStore(STORES.TOMBSTONES);
 
   const target = await reqToPromise<MaterialVersionRecord | undefined>(verStore.get(versionId));
   if (!target) {
@@ -647,7 +696,15 @@ export async function deleteVersion(
     throw new Error('Cannot delete the only remaining version. Delete the material instead.');
   }
 
+  const now = Date.now();
   verStore.delete(versionId);
+  const verTombstone: TombstoneRecord = {
+    key: makeTombstoneKey('version', versionId),
+    entityType: 'version',
+    id: versionId,
+    deletedAt: now,
+  };
+  tombStore.put(verTombstone);
 
   const remainingSiblings = siblings
     .filter((v) => v.id !== versionId)
@@ -660,7 +717,7 @@ export async function deleteVersion(
     matStore.put({
       ...mat,
       activeVersionId: nextActiveVersionId,
-      updatedAt: Date.now(),
+      updatedAt: now,
     });
   }
 
@@ -685,6 +742,7 @@ export async function deleteVersion(
   }
 
   await txDone(tx);
+  notifyLibraryMutated();
   return { deletedBlobId, nextActiveVersionId };
 }
 
@@ -697,13 +755,14 @@ export async function deleteMaterial(
 ): Promise<{ deletedBlobIds: string[]; deletedSourceImageId: string | null }> {
   const db = await openDatabase();
   const tx = db.transaction(
-    [STORES.MATERIALS, STORES.VERSIONS, STORES.IMAGE_BLOBS, STORES.SOURCE_IMAGES],
+    [STORES.MATERIALS, STORES.VERSIONS, STORES.IMAGE_BLOBS, STORES.SOURCE_IMAGES, STORES.TOMBSTONES],
     'readwrite'
   );
   const matStore = tx.objectStore(STORES.MATERIALS);
   const verStore = tx.objectStore(STORES.VERSIONS);
   const blobStore = tx.objectStore(STORES.IMAGE_BLOBS);
   const sourceStore = tx.objectStore(STORES.SOURCE_IMAGES);
+  const tombStore = tx.objectStore(STORES.TOMBSTONES);
 
   const mat = await reqToPromise<MaterialRecord | undefined>(matStore.get(materialId));
   if (!mat) {
@@ -711,6 +770,7 @@ export async function deleteMaterial(
     return { deletedBlobIds: [], deletedSourceImageId: null };
   }
 
+  const now = Date.now();
   const versions = await reqToPromise<MaterialVersionRecord[]>(
     verStore.index('materialId').getAll(materialId)
   );
@@ -720,8 +780,22 @@ export async function deleteMaterial(
       candidateBlobIds.add(blobId);
     }
     verStore.delete(ver.id);
+    const verTombstone: TombstoneRecord = {
+      key: makeTombstoneKey('version', ver.id),
+      entityType: 'version',
+      id: ver.id,
+      deletedAt: now,
+    };
+    tombStore.put(verTombstone);
   }
   matStore.delete(materialId);
+  const matTombstone: TombstoneRecord = {
+    key: makeTombstoneKey('material', materialId),
+    entityType: 'material',
+    id: materialId,
+    deletedAt: now,
+  };
+  tombStore.put(matTombstone);
 
   const remainingVersions = await reqToPromise<MaterialVersionRecord[]>(verStore.getAll());
   const stillReferenced = new Set<string>();
@@ -747,10 +821,17 @@ export async function deleteMaterial(
     if (remainingSourceRefs.length === 0) {
       sourceStore.delete(mat.sourceImageId);
       deletedSourceImageId = mat.sourceImageId;
+      tombStore.put({
+        key: makeTombstoneKey('source', mat.sourceImageId),
+        entityType: 'source',
+        id: mat.sourceImageId,
+        deletedAt: now,
+      } satisfies TombstoneRecord);
     }
   }
 
   await txDone(tx);
+  notifyLibraryMutated();
   return { deletedBlobIds, deletedSourceImageId };
 }
 
@@ -759,7 +840,7 @@ export async function deleteMaterial(
  */
 export async function deleteUnusedSourceImage(sourceImageId: string): Promise<boolean> {
   const db = await openDatabase();
-  const tx = db.transaction([STORES.MATERIALS, STORES.SOURCE_IMAGES], 'readwrite');
+  const tx = db.transaction([STORES.MATERIALS, STORES.SOURCE_IMAGES, STORES.TOMBSTONES], 'readwrite');
   const refs = await reqToPromise<MaterialRecord[]>(
     tx.objectStore(STORES.MATERIALS).index('sourceImageId').getAll(sourceImageId)
   );
@@ -768,7 +849,14 @@ export async function deleteUnusedSourceImage(sourceImageId: string): Promise<bo
     return false;
   }
   tx.objectStore(STORES.SOURCE_IMAGES).delete(sourceImageId);
+  tx.objectStore(STORES.TOMBSTONES).put({
+    key: makeTombstoneKey('source', sourceImageId),
+    entityType: 'source',
+    id: sourceImageId,
+    deletedAt: Date.now(),
+  } satisfies TombstoneRecord);
   await txDone(tx);
+  notifyLibraryMutated();
   return true;
 }
 
@@ -985,10 +1073,224 @@ export async function importLibrarySnapshot(
   }
 
   await txDone(tx);
+  if (importedMaterials > 0 || importedVersions > 0 || importedSources > 0) {
+    notifyLibraryMutated();
+  }
   return {
     importedMaterials,
     skippedMaterials,
     importedVersions,
     importedSources,
   };
+}
+
+export interface SyncMetadataEntry<T = unknown> {
+  key: string;
+  value: T;
+}
+
+export async function getSyncMeta<T>(key: string): Promise<T | null> {
+  const db = await openDatabase();
+  const res = await reqToPromise<SyncMetadataEntry<T> | undefined>(
+    db.transaction(STORES.SYNC_META, 'readonly').objectStore(STORES.SYNC_META).get(key)
+  );
+  return res ? res.value : null;
+}
+
+export async function setSyncMeta<T>(key: string, value: T): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.SYNC_META, 'readwrite');
+  tx.objectStore(STORES.SYNC_META).put({ key, value });
+  await txDone(tx);
+}
+
+export async function deleteSyncMeta(key: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.SYNC_META, 'readwrite');
+  tx.objectStore(STORES.SYNC_META).delete(key);
+  await txDone(tx);
+}
+
+export interface SyncLibraryState extends LibrarySnapshot {
+  tombstones: TombstoneRecord[];
+}
+
+export async function exportSyncState(): Promise<SyncLibraryState> {
+  const db = await openDatabase();
+  const tx = db.transaction(
+    [
+      STORES.MATERIALS,
+      STORES.VERSIONS,
+      STORES.IMAGE_BLOBS,
+      STORES.SOURCE_IMAGES,
+      STORES.TOMBSTONES,
+    ],
+    'readonly'
+  );
+
+  const [materials, versions, imageBlobs, sourceImages, tombstones] = await Promise.all([
+    reqToPromise<MaterialRecord[]>(tx.objectStore(STORES.MATERIALS).getAll()),
+    reqToPromise<MaterialVersionRecord[]>(tx.objectStore(STORES.VERSIONS).getAll()),
+    reqToPromise<ImageBlobRecord[]>(tx.objectStore(STORES.IMAGE_BLOBS).getAll()),
+    reqToPromise<SourceImageRecord[]>(tx.objectStore(STORES.SOURCE_IMAGES).getAll()),
+    reqToPromise<TombstoneRecord[]>(tx.objectStore(STORES.TOMBSTONES).getAll()),
+  ]);
+
+  return { materials, versions, imageBlobs, sourceImages, tombstones };
+}
+
+export interface SyncMergeDelta {
+  putSourceImages: SourceImageRecord[];
+  putImageBlobs: ImageBlobRecord[];
+  putMaterials: MaterialRecord[];
+  putVersions: MaterialVersionRecord[];
+  putTombstones: TombstoneRecord[];
+  deleteMaterialIds: string[];
+  deleteVersionIds: string[];
+  deleteSourceImageIds?: string[];
+}
+
+/**
+ * Applies a conflict-resolved sync delta atomically into IndexedDB without firing
+ * mutation listeners (preventing feedback loops). Also runs orphan blob/source GC
+ * when remote tombstones delete local materials or versions.
+ */
+export async function applySyncMerge(delta: SyncMergeDelta): Promise<{ changed: boolean }> {
+  const hasAnyWork =
+    delta.putSourceImages.length > 0 ||
+    delta.putImageBlobs.length > 0 ||
+    delta.putMaterials.length > 0 ||
+    delta.putVersions.length > 0 ||
+    delta.putTombstones.length > 0 ||
+    delta.deleteMaterialIds.length > 0 ||
+    delta.deleteVersionIds.length > 0 ||
+    (delta.deleteSourceImageIds?.length ?? 0) > 0;
+
+  if (!hasAnyWork) {
+    return { changed: false };
+  }
+
+  const db = await openDatabase();
+  const tx = db.transaction(
+    [
+      STORES.MATERIALS,
+      STORES.VERSIONS,
+      STORES.IMAGE_BLOBS,
+      STORES.SOURCE_IMAGES,
+      STORES.TOMBSTONES,
+    ],
+    'readwrite'
+  );
+
+  const matStore = tx.objectStore(STORES.MATERIALS);
+  const verStore = tx.objectStore(STORES.VERSIONS);
+  const blobStore = tx.objectStore(STORES.IMAGE_BLOBS);
+  const sourceStore = tx.objectStore(STORES.SOURCE_IMAGES);
+  const tombStore = tx.objectStore(STORES.TOMBSTONES);
+
+  for (const src of delta.putSourceImages) {
+    sourceStore.put(src);
+  }
+  for (const blob of delta.putImageBlobs) {
+    blobStore.put(blob);
+  }
+  for (const tomb of delta.putTombstones) {
+    tombStore.put(tomb);
+  }
+  for (const ver of delta.putVersions) {
+    verStore.put(ver);
+  }
+  for (const mat of delta.putMaterials) {
+    matStore.put(mat);
+  }
+
+  const candidateBlobIds = new Set<string>();
+  const candidateSourceIds = new Set<string>();
+
+  for (const verId of delta.deleteVersionIds) {
+    const existing = await reqToPromise<MaterialVersionRecord | undefined>(verStore.get(verId));
+    if (existing) {
+      for (const blobId of getAllVersionBlobIds(existing)) {
+        candidateBlobIds.add(blobId);
+      }
+      verStore.delete(verId);
+    }
+  }
+
+  for (const matId of delta.deleteMaterialIds) {
+    const existingMat = await reqToPromise<MaterialRecord | undefined>(matStore.get(matId));
+    if (existingMat) {
+      if (existingMat.sourceImageId) {
+        candidateSourceIds.add(existingMat.sourceImageId);
+      }
+      const matVersions = await reqToPromise<MaterialVersionRecord[]>(
+        verStore.index('materialId').getAll(matId)
+      );
+      for (const v of matVersions) {
+        for (const blobId of getAllVersionBlobIds(v)) {
+          candidateBlobIds.add(blobId);
+        }
+        verStore.delete(v.id);
+      }
+      matStore.delete(matId);
+    }
+  }
+
+  for (const srcId of delta.deleteSourceImageIds ?? []) {
+    candidateSourceIds.add(srcId);
+  }
+
+  // Ensure every remaining material has a valid activeVersionId (fall back if active version was deleted)
+  if (delta.deleteVersionIds.length > 0 || delta.putMaterials.length > 0) {
+    const allMats = await reqToPromise<MaterialRecord[]>(matStore.getAll());
+    const allVers = await reqToPromise<MaterialVersionRecord[]>(verStore.getAll());
+    const versByMat = new Map<string, MaterialVersionRecord[]>();
+    for (const v of allVers) {
+      const list = versByMat.get(v.materialId) ?? [];
+      list.push(v);
+      versByMat.set(v.materialId, list);
+    }
+    for (const mat of allMats) {
+      const mVers = versByMat.get(mat.id) ?? [];
+      if (mVers.length === 0) {
+        if (mat.sourceImageId) candidateSourceIds.add(mat.sourceImageId);
+        matStore.delete(mat.id);
+      } else if (!mVers.some((v) => v.id === mat.activeVersionId)) {
+        const newest = [...mVers].sort((a, b) => b.versionNumber - a.versionNumber)[0];
+        matStore.put({ ...mat, activeVersionId: newest.id });
+      }
+    }
+  }
+
+  // Garbage-collect orphaned blobs/sources left behind by remote tombstones
+  if (candidateBlobIds.size > 0) {
+    const remainingVers = await reqToPromise<MaterialVersionRecord[]>(verStore.getAll());
+    const stillRef = new Set<string>();
+    for (const v of remainingVers) {
+      for (const blobId of getAllVersionBlobIds(v)) {
+        stillRef.add(blobId);
+      }
+    }
+    for (const blobId of candidateBlobIds) {
+      if (!stillRef.has(blobId)) {
+        blobStore.delete(blobId);
+      }
+    }
+  }
+
+  if (candidateSourceIds.size > 0) {
+    const remainingMats = await reqToPromise<MaterialRecord[]>(matStore.getAll());
+    const stillRefSources = new Set<string>();
+    for (const m of remainingMats) {
+      if (m.sourceImageId) stillRefSources.add(m.sourceImageId);
+    }
+    for (const srcId of candidateSourceIds) {
+      if (!stillRefSources.has(srcId)) {
+        sourceStore.delete(srcId);
+      }
+    }
+  }
+
+  await txDone(tx);
+  return { changed: true };
 }
