@@ -209,6 +209,41 @@ ${
 - Output ONLY the crisp upscaled diffuse texture map image.`;
 }
 
+export function buildSeamHealPrompt(opts: {
+  width: number;
+  height: number;
+  materialName: string;
+  category?: string;
+  subMaterial?: string;
+  finish?: string;
+  pattern?: string;
+}): string {
+  const materialSummary = [
+    opts.materialName,
+    opts.subMaterial && opts.subMaterial !== opts.materialName ? opts.subMaterial : '',
+    opts.category ?? '',
+    opts.finish ? `${opts.finish} finish` : '',
+    opts.pattern ? `${opts.pattern} pattern` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return `You are a senior architectural visualization (ArchViz) texture artist performing precision seamless tile healing for SketchUp, V-Ray, and Enscape.
+
+REFERENCE INPUTS PROVIDED:
+- Image 1 (BASE_IMAGE): A ${opts.width}×${opts.height} px orthographic diffuse/albedo texture (${materialSummary}) that has been toroidally rolled by 50% horizontally and 50% vertically. Because of this offset, the original tile borders now meet directly through the dead-center vertical and horizontal axes, forming a visible "+" seam cross.
+- Image 2 (MASK): A strict binary mask matching Image 1's exact dimensions. WHITE pixels mark the narrow central "+" seam band to heal. BLACK pixels mark the locked untouched regions surrounding the cross.
+
+TASK:
+Inpaint ONLY inside the WHITE "+" mask region to completely erase both the vertical and horizontal seam discontinuities so the texture wraps invisibly across its edges when unrolled.
+
+STRICT HEALING RULES:
+1. HARD MASK BOUNDARY: Do NOT alter, shift, blur, recolor, or regenerate anything inside the BLACK locked outer regions. Match the boundary pixels where WHITE meets BLACK seamlessly so there is zero halo, color step, or blur transition.
+2. NATURAL STRUCTURAL CONTINUITY: Smoothly reconnect broken wood grain fibers, plank joints, stone/marble mineral veins, ceramic tile grout lines, and textile weave threads straight across the center cross with authentic physical rhythm.
+3. IDENTICAL ALBEDO & LIGHTING: Match the exact surrounding pigment, micro-grain sharpness, contrast, and flat neutral diffuse lighting of the locked regions. Introduce zero lighting gradients, shadows, or vignetting.
+4. OUTPUT: Return ONLY the healed ${opts.width}×${opts.height} px diffuse texture image with no annotations or text.`;
+}
+
 export function buildFallbackTaggingPrompt(locale: Locale = 'en'): string {
   const languageNote =
     locale === 'ko'

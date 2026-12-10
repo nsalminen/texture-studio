@@ -308,6 +308,8 @@ export interface Messages {
     applyingRefinement: string;
     recoloringHex: (hex: string) => string;
     upscaling: (tier: '2K' | '4K') => string;
+    healingSeams: string;
+    flatteningLighting: string;
     updatingMetadata: string;
     savingVersion: string;
   };

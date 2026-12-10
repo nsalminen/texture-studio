@@ -6,12 +6,21 @@ import { loadEnv } from 'vite';
 interface GenerateRequestBody {
   model: string;
   prompt: string;
-  images: Array<{ mimeType: string; dataBase64: string }>;
+  images: Array<{
+    mimeType: string;
+    dataBase64: string;
+    referenceType?: 'BASE_IMAGE' | 'MASK';
+  }>;
   aspectRatio?: string;
   imageSize?: '1K' | '2K' | '4K';
   thinkingLevel?: 'minimal' | 'medium' | 'high';
   responseModalities?: Array<'TEXT' | 'IMAGE'>;
 }
+
+type AnnotatedInlinePart = {
+  inlineData: { mimeType: string; data: string };
+  imageMetadata?: { referenceType: 'BASE_IMAGE' | 'MASK' };
+};
 
 function toSdkThinkingLevel(level?: 'minimal' | 'medium' | 'high'): ThinkingLevel | undefined {
   switch (level) {
@@ -29,6 +38,21 @@ function toSdkThinkingLevel(level?: 'minimal' | 'medium' | 'high'): ThinkingLeve
 function modelSupportsThinking(modelId: string): boolean {
   const lower = modelId.trim().toLowerCase();
   return lower.includes('nano-banana-3') || lower.includes('nano-banana-2.1');
+}
+
+function modelSupportsHardMask(modelId: string): boolean {
+  return modelId.trim().toLowerCase().includes('nano-banana-3');
+}
+
+function isMetadataRejectionError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return (
+    msg.includes('imagemetadata') ||
+    msg.includes('referencetype') ||
+    msg.includes('unknown name') ||
+    msg.includes('invalid json payload') ||
+    msg.includes('400')
+  );
 }
 
 interface TagRequestBody {
@@ -109,20 +133,27 @@ function createApiMiddleware(envKey: string | undefined) {
           return;
         }
 
-        const ai = new GoogleGenAI({ apiKey });
-        const contents: Array<
-          { text: string } | { inlineData: { mimeType: string; data: string } }
-        > = [];
+        const hasHardMask =
+          modelSupportsHardMask(body.model) &&
+          (body.images ?? []).some((img) => Boolean(img.referenceType));
 
-        for (const img of body.images ?? []) {
-          contents.push({
-            inlineData: {
-              mimeType: img.mimeType,
-              data: img.dataBase64,
-            },
-          });
-        }
-        contents.push({ text: body.prompt });
+        const buildContents = (includeMetadata: boolean): Array<{ text: string } | AnnotatedInlinePart> => {
+          const parts: Array<{ text: string } | AnnotatedInlinePart> = [];
+          for (const img of body.images ?? []) {
+            const part: AnnotatedInlinePart = {
+              inlineData: {
+                mimeType: img.mimeType,
+                data: img.dataBase64,
+              },
+            };
+            if (includeMetadata && img.referenceType) {
+              part.imageMetadata = { referenceType: img.referenceType };
+            }
+            parts.push(part);
+          }
+          parts.push({ text: body.prompt });
+          return parts;
+        };
 
         const imageConfig: Record<string, string> = {};
         if (body.aspectRatio) imageConfig.aspectRatio = body.aspectRatio;
@@ -132,17 +163,40 @@ function createApiMiddleware(envKey: string | undefined) {
           ? toSdkThinkingLevel(body.thinkingLevel)
           : undefined;
 
-        const response = await ai.models.generateContent({
-          model: body.model,
-          contents,
-          config: {
-            responseModalities: body.responseModalities ?? ['TEXT', 'IMAGE'],
-            ...(Object.keys(imageConfig).length > 0 ? { imageConfig } : {}),
-            ...(sdkThinkingLevel
-              ? { thinkingConfig: { thinkingLevel: sdkThinkingLevel } }
-              : {}),
-          },
-        });
+        const generateConfig = {
+          responseModalities: body.responseModalities ?? ['TEXT', 'IMAGE'],
+          ...(Object.keys(imageConfig).length > 0 ? { imageConfig } : {}),
+          ...(sdkThinkingLevel ? { thinkingConfig: { thinkingLevel: sdkThinkingLevel } } : {}),
+        };
+
+        let response;
+        if (hasHardMask) {
+          try {
+            const aiBeta = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta' } });
+            response = await aiBeta.models.generateContent({
+              model: body.model,
+              contents: buildContents(true) as unknown as Parameters<
+                typeof aiBeta.models.generateContent
+              >[0]['contents'],
+              config: generateConfig,
+            });
+          } catch (err) {
+            if (!isMetadataRejectionError(err)) throw err;
+            const aiFallback = new GoogleGenAI({ apiKey });
+            response = await aiFallback.models.generateContent({
+              model: body.model,
+              contents: buildContents(false),
+              config: generateConfig,
+            });
+          }
+        } else {
+          const ai = new GoogleGenAI({ apiKey });
+          response = await ai.models.generateContent({
+            model: body.model,
+            contents: buildContents(false),
+            config: generateConfig,
+          });
+        }
 
         let textOutput = '';
         let imageBase64: string | null = null;

@@ -329,6 +329,8 @@ export const koMessages: Messages = {
     applyingRefinement: 'Nano Banana로 수정사항 반영 중…',
     recoloringHex: (hex) => `재질 색상을 ${hex}로 매칭 중…`,
     upscaling: (tier) => `승인된 타일을 ${tier} 해상도로 업스케일 중…`,
+    healingSeams: '하드 마스크 롤앤힐로 이음새 보정 중…',
+    flatteningLighting: '타일 전체 조명 균일화 처리 중…',
     updatingMetadata: '시맨틱 메타데이터 업데이트 중…',
     savingVersion: '새 버전 저장 중…',
   },
@@ -377,6 +379,7 @@ export const koMessages: Messages = {
       duplicate: '복제됨',
       recolor: '색상 매칭',
       upscale: '업스케일',
+      'heal-seams': '이음새 보정',
     },
     reflectivity: {
       Low: '낮음',

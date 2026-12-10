@@ -179,7 +179,8 @@ export type VersionKind =
   | 'adjust'
   | 'duplicate'
   | 'recolor'
-  | 'upscale';
+  | 'upscale'
+  | 'heal-seams';
 
 export interface SourceImageRecord {
   /** SHA-256 content hash of original image bytes (deduplication key). */

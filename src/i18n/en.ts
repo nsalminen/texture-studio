@@ -332,6 +332,8 @@ export const enMessages: Messages = {
     applyingRefinement: 'Applying refinement with Nano Banana…',
     recoloringHex: (hex) => `Matching material pigment to ${hex}…`,
     upscaling: (tier) => `Upscaling approved layout to ${tier}…`,
+    healingSeams: 'Healing seams with hard-mask Roll & Heal…',
+    flatteningLighting: 'Flattening uneven lighting across tile…',
     updatingMetadata: 'Updating semantic metadata…',
     savingVersion: 'Saving new version…',
   },
@@ -380,6 +382,7 @@ export const enMessages: Messages = {
       duplicate: 'Duplicated',
       recolor: 'Recolored',
       upscale: 'Upscaled',
+      'heal-seams': 'Healed Seams',
     },
     reflectivity: {
       Low: 'Low',

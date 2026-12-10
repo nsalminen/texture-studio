@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseMaterialMetadata } from '../metadataParser';
 import {
   buildHeroUpscalePrompt,
+  buildSeamHealPrompt,
   buildTextureGenerationPrompt,
   computeUpscaledDimensions,
   normalizeHexColor,
@@ -109,6 +110,24 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
     expect(prompt).toContain('4096×4096');
     expect(prompt).toContain('PRESERVE EXACT LAYOUT');
     expect(prompt).toContain('PRESERVE SEAMLESS TILING');
+  });
+
+  it('builds hard-mask Roll-and-Heal seam inpainting prompts for toroidal + cross seams', () => {
+    const prompt = buildSeamHealPrompt({
+      width: 1000,
+      height: 1000,
+      materialName: 'White Oak Flooring',
+      category: 'Wood',
+      subMaterial: 'White Oak',
+      finish: 'Matte',
+      pattern: 'Straight Grain',
+    });
+
+    expect(prompt).toContain('BASE_IMAGE');
+    expect(prompt).toContain('MASK');
+    expect(prompt).toContain('toroidally rolled by 50%');
+    expect(prompt).toContain('HARD MASK BOUNDARY');
+    expect(prompt).toContain('1000×1000');
   });
 
   it('switches cleanly to slab prompt when seamless is false and refine mode when iterating', () => {
