@@ -25,6 +25,7 @@ export interface Messages {
     usingEnvKey: string;
     apiKeyPlaceholderOverride: string;
     apiKeyPlaceholderDefault: string;
+    apiKeyHelpPrivate: string;
     apiKeyHelpPrefix: string;
     apiKeyHelpMiddle: string;
     apiKeyHelpSuffix: string;
@@ -122,6 +123,7 @@ export interface Messages {
     emptyBody: string;
     sampleFirst: string;
     importSwatch: string;
+    newMaterial: string;
     materialCount: (n: number) => string;
     filteredCount: (shown: number, total: number) => string;
     sourcePhotos: (n: number) => string;
@@ -182,8 +184,9 @@ export interface Messages {
     preparingSwatch: string;
     generatingNext: string;
     sidebarAdjust: string;
-    sidebarSpec: string;
-    sidebarVersions: (n: number) => string;
+    sidebarMaps: string;
+    sidebarDetails: string;
+    sidebarVersions: string;
     originalLabel: string;
     adjustedLabel: string;
     seamlessDiffuseLabel: string;
@@ -281,11 +284,16 @@ export interface Messages {
     regenerateBtn: (count: number) => string;
     generatingStatus: string;
     inspectChannelHint: string;
+    connectKeyHint: string;
   };
   versions: {
     attachedPhoto: string;
     openInPicker: string;
     noSource: string;
+    toolRefine: string;
+    toolRecolor: string;
+    toolUpscale: string;
+    connectKeyHint: string;
     iterateTitle: string;
     supplementalPlaceholder: string;
     refineBtn: (v: number) => string;

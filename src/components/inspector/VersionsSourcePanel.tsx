@@ -12,6 +12,8 @@ import type {
   SourceImageRecord,
 } from '../../types/material';
 
+type AiToolTab = 'refine' | 'recolor' | 'upscale';
+
 interface VersionsSourcePanelProps {
   material: MaterialRecord;
   activeVersion: MaterialVersionRecord;
@@ -28,6 +30,7 @@ interface VersionsSourcePanelProps {
   onRecolorHex: (targetHex: string) => void;
   onUpscale: (targetLongEdge: 2048 | 4096) => void;
   onContinueInSurfacePicker: () => void;
+  onOpenSettings: () => void;
 }
 
 function formatTimestamp(ts: number, locale: 'en' | 'ko'): string {
@@ -56,8 +59,10 @@ export function VersionsSourcePanel({
   onRecolorHex,
   onUpscale,
   onContinueInSurfacePicker,
+  onOpenSettings,
 }: VersionsSourcePanelProps) {
   const { t, locale } = useI18n();
+  const [aiTool, setAiTool] = useState<AiToolTab>('refine');
   const [supplemental, setSupplemental] = useState('');
   const [recolorHex, setRecolorHex] = useState(
     material.metadata.dominantHexes[0] ?? '#D8CFC2'
@@ -95,232 +100,231 @@ export function VersionsSourcePanel({
     setSupplemental('');
   };
 
+  const curMax = Math.max(
+    activeVersion.generationParams.width,
+    activeVersion.generationParams.height
+  );
+  const can2k = curMax < 2048;
+  const can4k = curMax < 4096;
+
   return (
     <div className="space-y-4">
-      {/* Attached Original Reference Photo */}
-      <div className="rounded-xl border border-[#eaeae7] bg-[#fafaf9] p-3">
-        <div className="flex items-center justify-between">
-          <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-            {t.versions.attachedPhoto}
-          </p>
-          {sourceImage && (
-            <span className="text-[10.5px] text-[#8a8a84] tabular-nums">
-              {sourceImage.width}×{sourceImage.height}
-            </span>
-          )}
-        </div>
-
-        {sourceImage && sourceThumbUrl ? (
-          <div className="mt-2 space-y-2">
-            <div className="relative overflow-hidden rounded-lg border border-[#eaeae7] bg-white">
-              <img
-                src={sourceThumbUrl}
-                alt={sourceImage.label}
-                className="max-h-36 w-full object-cover"
+      {/* Compact Attached Reference Photo Row */}
+      {sourceImage && sourceThumbUrl && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-[#eaeae7] bg-[#fafaf9] p-2">
+          <div className="relative h-10 w-14 shrink-0 overflow-hidden rounded-md border border-[#eaeae7] bg-white">
+            <img
+              src={sourceThumbUrl}
+              alt={sourceImage.label}
+              className="h-full w-full object-cover"
+            />
+            {material.samplePoint && (
+              <span
+                className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white shadow-[0_0_0_1px_rgba(20,20,20,0.5)]"
+                style={{
+                  left: `${material.samplePoint.x * 100}%`,
+                  top: `${material.samplePoint.y * 100}%`,
+                  backgroundColor: material.samplePoint.sampledHex ?? '#141414',
+                }}
               />
-              {material.samplePoint && (
-                <div
-                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
-                  style={{
-                    left: `${material.samplePoint.x * 100}%`,
-                    top: `${material.samplePoint.y * 100}%`,
-                  }}
-                >
-                  <span className="flex h-4.5 w-4.5 items-center justify-center rounded-full border-[1.5px] border-white bg-white/15 shadow-[0_1px_4px_rgba(0,0,0,0.35),0_0_0_1px_rgba(20,20,20,0.45)]">
-                    <span
-                      className="h-1.5 w-1.5 rounded-full border border-white"
-                      style={{
-                        backgroundColor: material.samplePoint.sampledHex ?? '#141414',
-                      }}
-                    />
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <p className="truncate text-[11.5px] font-medium text-[#141414]">
-                {sourceImage.label}
-              </p>
-              <button
-                type="button"
-                onClick={onContinueInSurfacePicker}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#eaeae7] bg-white px-2 py-1 text-[11px] font-medium text-[#141414] transition-colors hover:border-[#141414]"
-              >
-                <Pipette className="h-3 w-3" strokeWidth={1.6} />
-                {t.versions.openInPicker}
-              </button>
-            </div>
+            )}
           </div>
-        ) : (
-          <p className="mt-1.5 text-[11.5px] text-[#8a8a84]">{t.versions.noSource}</p>
-        )}
-      </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-medium tracking-[0.05em] text-[#8a8a84] uppercase">
+              {t.versions.attachedPhoto}
+            </p>
+            <p className="truncate text-[11.5px] font-medium text-[#141414]">{sourceImage.label}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onContinueInSurfacePicker}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#eaeae7] bg-white px-2 py-1 text-[11px] font-medium text-[#141414] transition-colors hover:border-[#141414]"
+          >
+            <Pipette className="h-3 w-3" strokeWidth={1.6} />
+            {t.versions.openInPicker}
+          </button>
+        </div>
+      )}
 
-      {/* Continue / Iterate Right from Inspector */}
-      <div className="space-y-2 rounded-xl border border-[#eaeae7] bg-white p-3">
-        <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-          {t.versions.iterateTitle}
-        </p>
-
-        <div className="flex flex-wrap gap-1">
-          {t.generate.quickChips.slice(0, 3).map((chip) => (
+      {/* Compact Segmented AI Tools Card (Refine | Match HEX | Upscale) */}
+      <div className="rounded-xl border border-[#eaeae7] bg-white p-2.5">
+        <div className="grid grid-cols-3 rounded-lg bg-[#f7f7f5] p-0.5">
+          {(
+            [
+              { id: 'refine', label: t.versions.toolRefine, icon: Wand2 },
+              { id: 'recolor', label: t.versions.toolRecolor, icon: Palette },
+              { id: 'upscale', label: t.versions.toolUpscale, icon: ArrowUpRight },
+            ] as const
+          ).map(({ id, label, icon: Icon }) => (
             <button
-              key={chip.label}
+              key={id}
               type="button"
-              onClick={() =>
-                setSupplemental((prev) => (prev ? `${prev}. ${chip.prompt}` : chip.prompt))
-              }
-              className="rounded-full border border-[#eaeae7] bg-[#fafaf9] px-2 py-0.5 text-[10px] text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
+              onClick={() => setAiTool(id)}
+              className={`inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+                aiTool === id
+                  ? 'bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                  : 'text-[#5c5c58] hover:text-[#141414]'
+              }`}
             >
-              + {chip.label}
+              <Icon className="h-3 w-3 shrink-0" strokeWidth={1.6} />
+              <span className="truncate">{label}</span>
             </button>
           ))}
         </div>
 
-        <form onSubmit={handleSubmitRefine} className="space-y-2">
-          <input
-            type="text"
-            value={supplemental}
-            onChange={(e) => setSupplemental(e.target.value)}
-            placeholder={t.versions.supplementalPlaceholder}
-            disabled={isIterating}
-            className="w-full rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 text-[12px] text-[#141414] placeholder:text-[#8a8a84] focus:border-[#141414] focus:bg-white focus:outline-none"
-          />
+        <div className="mt-2.5">
+          {aiTool === 'refine' ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-1">
+                {t.generate.quickChips.slice(0, 3).map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() =>
+                      setSupplemental((prev) => (prev ? `${prev}. ${chip.prompt}` : chip.prompt))
+                    }
+                    className="rounded-full border border-[#eaeae7] bg-[#fafaf9] px-2 py-0.5 text-[10px] text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
+                  >
+                    + {chip.label}
+                  </button>
+                ))}
+              </div>
 
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="submit"
-              disabled={!hasApiKey || isIterating || !supplemental.trim()}
-              className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#141414] px-2.5 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#eaeae7] disabled:text-[#8a8a84]"
-            >
-              <Wand2 className="h-3 w-3" strokeWidth={1.6} />
-              {t.versions.refineBtn(activeVersion.versionNumber)}
-            </button>
-            <button
-              type="button"
-              disabled={!hasApiKey || isIterating || !sourceImage}
-              onClick={() => onIterate({ mode: 'redo', supplementalRequest: '' })}
-              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-[#141414] hover:border-[#141414] disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <RefreshCw className="h-3 w-3" strokeWidth={1.6} />
-              {t.versions.redoFromSource}
-            </button>
-          </div>
-        </form>
+              <form onSubmit={handleSubmitRefine} className="space-y-2">
+                <input
+                  type="text"
+                  value={supplemental}
+                  onChange={(e) => setSupplemental(e.target.value)}
+                  placeholder={t.versions.supplementalPlaceholder}
+                  disabled={isIterating}
+                  className="w-full rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 text-[12px] text-[#141414] placeholder:text-[#8a8a84] focus:border-[#141414] focus:bg-white focus:outline-none"
+                />
 
-        {isIterating && (
-          <div className="flex items-center gap-2 text-[11.5px] text-[#5c5c58]">
-            <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#d4d4d0] border-t-[#141414]" />
-            <span>{iterationStatus || t.inspector.generatingNext}</span>
-          </div>
-        )}
-
-        {iterationError && (
-          <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700">
-            {iterationError}
-          </p>
-        )}
-      </div>
-
-      {/* Exact HEX Pigment Recolor (Nano Banana 3) */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const valid = normalizeHexColor(recolorHex);
-          if (valid && !isIterating) onRecolorHex(valid);
-        }}
-        className="space-y-2 rounded-xl border border-[#eaeae7] bg-white p-3"
-      >
-        <div>
-          <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-            {t.versions.recolorTitle}
-          </p>
-          <p className="mt-0.5 text-[10.5px] leading-snug text-[#5c5c58]">
-            {t.versions.recolorHint}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <input
-            type="color"
-            value={normalizeHexColor(recolorHex) ?? '#D8CFC2'}
-            onChange={(e) => setRecolorHex(e.target.value.toUpperCase())}
-            disabled={isIterating}
-            className="h-7 w-8 shrink-0 cursor-pointer rounded border border-[#eaeae7] bg-white p-0.5"
-            aria-label={t.versions.recolorTitle}
-          />
-          <input
-            type="text"
-            value={recolorHex}
-            onChange={(e) => setRecolorHex(e.target.value.toUpperCase())}
-            disabled={isIterating}
-            maxLength={7}
-            placeholder="#D8CFC2"
-            className="min-w-0 flex-1 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1 font-mono text-[12px] text-[#141414] focus:border-[#141414] focus:bg-white focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={!hasApiKey || isIterating || !normalizeHexColor(recolorHex)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#141414] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#141414] transition-colors hover:bg-[#141414] hover:text-white disabled:cursor-not-allowed disabled:border-[#eaeae7] disabled:text-[#8a8a84]"
-          >
-            <Palette className="h-3 w-3" strokeWidth={1.6} />
-            {t.versions.recolorBtn}
-          </button>
-        </div>
-      </form>
-
-      {/* 1-Click Hero Resolution Upscale (2K / 4K) */}
-      {(() => {
-        const curMax = Math.max(
-          activeVersion.generationParams.width,
-          activeVersion.generationParams.height
-        );
-        const can2k = curMax < 2048;
-        const can4k = curMax < 4096;
-        return (
-          <div className="space-y-2 rounded-xl border border-[#eaeae7] bg-white p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-                {t.versions.upscaleTitle}
-              </p>
-              <span className="text-[10.5px] text-[#8a8a84] tabular-nums">
-                {activeVersion.generationParams.width}×{activeVersion.generationParams.height} px
-              </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="submit"
+                    disabled={!hasApiKey || isIterating || !supplemental.trim()}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#141414] px-2.5 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#eaeae7] disabled:text-[#8a8a84]"
+                  >
+                    <Wand2 className="h-3 w-3" strokeWidth={1.6} />
+                    {t.versions.refineBtn(activeVersion.versionNumber)}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!hasApiKey || isIterating || !sourceImage}
+                    onClick={() => onIterate({ mode: 'redo', supplementalRequest: '' })}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-[#141414] hover:border-[#141414] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <RefreshCw className="h-3 w-3" strokeWidth={1.6} />
+                    {t.versions.redoFromSource}
+                  </button>
+                </div>
+              </form>
             </div>
-            <p className="text-[10.5px] leading-snug text-[#5c5c58]">{t.versions.upscaleHint}</p>
-
-            {can4k ? (
-              <div className="grid grid-cols-2 gap-1.5">
+          ) : aiTool === 'recolor' ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const valid = normalizeHexColor(recolorHex);
+                if (valid && !isIterating) onRecolorHex(valid);
+              }}
+              className="space-y-2"
+            >
+              <p className="text-[11px] leading-snug text-[#5c5c58]">{t.versions.recolorHint}</p>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="color"
+                  value={normalizeHexColor(recolorHex) ?? '#D8CFC2'}
+                  onChange={(e) => setRecolorHex(e.target.value.toUpperCase())}
+                  disabled={isIterating}
+                  className="h-7 w-8 shrink-0 cursor-pointer rounded border border-[#eaeae7] bg-white p-0.5"
+                  aria-label={t.versions.recolorTitle}
+                />
+                <input
+                  type="text"
+                  value={recolorHex}
+                  onChange={(e) => setRecolorHex(e.target.value.toUpperCase())}
+                  disabled={isIterating}
+                  maxLength={7}
+                  placeholder="#D8CFC2"
+                  className="min-w-0 flex-1 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1 font-mono text-[12px] text-[#141414] focus:border-[#141414] focus:bg-white focus:outline-none"
+                />
                 <button
-                  type="button"
-                  disabled={!hasApiKey || isIterating || !can2k}
-                  onClick={() => onUpscale(2048)}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                  type="submit"
+                  disabled={!hasApiKey || isIterating || !normalizeHexColor(recolorHex)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#141414] px-3 py-1 text-[11.5px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#eaeae7] disabled:text-[#8a8a84]"
                 >
-                  <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
-                  {t.versions.upscale2kBtn}
-                </button>
-                <button
-                  type="button"
-                  disabled={!hasApiKey || isIterating || !can4k}
-                  onClick={() => onUpscale(4096)}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#141414] px-2.5 py-1.5 text-[11.5px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#eaeae7] disabled:text-[#8a8a84]"
-                >
-                  <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
-                  {t.versions.upscale4kBtn}
+                  <Palette className="h-3 w-3" strokeWidth={1.6} />
+                  {t.versions.recolorBtn}
                 </button>
               </div>
-            ) : (
-              <p className="rounded-md bg-[#fafaf9] px-2.5 py-1.5 text-center text-[11px] font-medium text-[#5c5c58]">
-                {t.versions.alreadyMaxRes}
-              </p>
-            )}
-          </div>
-        );
-      })()}
+            </form>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] leading-snug text-[#5c5c58]">{t.versions.upscaleHint}</p>
+                <span className="shrink-0 text-[10.5px] text-[#8a8a84] tabular-nums">
+                  {activeVersion.generationParams.width}×{activeVersion.generationParams.height}
+                </span>
+              </div>
+              {can4k ? (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!hasApiKey || isIterating || !can2k}
+                    onClick={() => onUpscale(2048)}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    {t.versions.upscale2kBtn}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!hasApiKey || isIterating || !can4k}
+                    onClick={() => onUpscale(4096)}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#141414] px-2.5 py-1.5 text-[11.5px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#eaeae7] disabled:text-[#8a8a84]"
+                  >
+                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    {t.versions.upscale4kBtn}
+                  </button>
+                </div>
+              ) : (
+                <p className="rounded-md bg-[#fafaf9] px-2.5 py-1.5 text-center text-[11px] font-medium text-[#5c5c58]">
+                  {t.versions.alreadyMaxRes}
+                </p>
+              )}
+            </div>
+          )}
 
-      {/* Version History Timeline */}
+          {!hasApiKey && (
+            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-2.5 py-1.5">
+              <span className="text-[10.5px] text-amber-900">{t.versions.connectKeyHint}</span>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="shrink-0 text-[10.5px] font-medium text-[#141414] underline underline-offset-2 hover:opacity-75"
+              >
+                {t.generate.openSettings}
+              </button>
+            </div>
+          )}
+
+          {isIterating && (
+            <div className="mt-2 flex items-center gap-2 text-[11.5px] text-[#5c5c58]">
+              <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#d4d4d0] border-t-[#141414]" />
+              <span>{iterationStatus || t.inspector.generatingNext}</span>
+            </div>
+          )}
+
+          {iterationError && (
+            <p className="mt-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700">
+              {iterationError}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Version History Timeline (immediately visible above the fold) */}
       <div>
         <div className="flex items-center justify-between">
           <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">

@@ -124,17 +124,7 @@ export function SettingsDialog({
                 {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               </button>
             </div>
-            <p className="mt-1 text-[11px] text-[#8a8a84]">
-              {t.settings.apiKeyHelpPrefix}{' '}
-              <code className="rounded bg-[#f4f4f2] px-1 py-0.25 text-[10.5px] text-[#5c5c58]">
-                GEMINI_API_KEY
-              </code>{' '}
-              {t.settings.apiKeyHelpMiddle}{' '}
-              <code className="rounded bg-[#f4f4f2] px-1 py-0.25 text-[10.5px] text-[#5c5c58]">
-                .env.local
-              </code>
-              {t.settings.apiKeyHelpSuffix}
-            </p>
+            <p className="mt-1 text-[11px] text-[#8a8a84]">{t.settings.apiKeyHelpPrivate}</p>
           </div>
 
           {/* Compact 2×2 Nano Banana Model Grid + Inline Custom Option */}
@@ -167,8 +157,7 @@ export function SettingsDialog({
                       <p className="truncate text-[12.5px] font-medium text-[#141414]">
                         {opt.label}
                       </p>
-                      <p className="truncate font-mono text-[10px] text-[#8a8a84]">{opt.id}</p>
-                      <p className="mt-0.5 line-clamp-1 text-[11px] text-[#5c5c58]">
+                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[#5c5c58]">
                         {t.settings.modelDescriptions[opt.id] ?? opt.description}
                       </p>
                     </div>

@@ -1,10 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
-import { HardDrive, PlusSquare, Upload } from 'lucide-react';
+import { PlusSquare, Upload } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import type { Messages } from '../../i18n/types';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
-import { formatBytes } from '../../lib/hash';
-import type { MaterialSummary, StorageStats } from '../../types/material';
+import type { MaterialSummary } from '../../types/material';
 import type { MeasurementUnit } from '../../types/settings';
 import {
   DEFAULT_LIBRARY_FILTERS,
@@ -15,7 +14,6 @@ import { MaterialCard } from './MaterialCard';
 
 interface LibraryViewProps {
   items: MaterialSummary[];
-  stats: StorageStats | null;
   preferredUnit: MeasurementUnit;
   onSelectMaterial: (materialId: string) => void;
   onDuplicateMaterial: (materialId: string) => void;
@@ -54,7 +52,6 @@ function matchesSearch(item: MaterialSummary, query: string, t: Messages): boole
 
 export function LibraryView({
   items,
-  stats,
   preferredUnit,
   onSelectMaterial,
   onDuplicateMaterial,
@@ -200,32 +197,21 @@ export function LibraryView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {stats && (
-            <div className="inline-flex items-center gap-2 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1 text-[11px] text-[#5c5c58] tabular-nums">
-              <HardDrive className="h-3.5 w-3.5 text-[#8a8a84]" strokeWidth={1.6} />
-              <span>
-                {t.library.sourcePhotos(stats.uniqueSourceImageCount)} ·{' '}
-                {t.library.versionsCount(stats.versionCount)} ·{' '}
-                <strong className="font-medium text-[#141414]">
-                  {formatBytes(stats.totalBytesStored)}
-                </strong>{' '}
-                {t.library.cachedSuffix}
-              </span>
-              {stats.deduplicatedBytesSaved > 0 && (
-                <span className="rounded-full bg-white px-2 py-0.25 text-[10px] font-medium text-emerald-700 ring-1 ring-[#eaeae7]">
-                  {formatBytes(stats.deduplicatedBytesSaved)} {t.library.deduplicatedSuffix}
-                </span>
-              )}
-            </div>
-          )}
-
           <button
             type="button"
             onClick={() => importInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9]"
           >
             <Upload className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
             {t.library.importSwatch}
+          </button>
+          <button
+            type="button"
+            onClick={onGoToCreate}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#141414] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#2a2a28]"
+          >
+            <PlusSquare className="h-3.5 w-3.5" strokeWidth={1.6} />
+            {t.library.newMaterial}
           </button>
           <input
             ref={importInputRef}

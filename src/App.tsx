@@ -12,7 +12,6 @@ import {
   deleteUnusedSourceImage,
   duplicateMaterial,
   getSourceImage,
-  getStorageStats,
   listMaterialSummaries,
   listSourceImages,
   updateMaterial,
@@ -26,7 +25,6 @@ import type {
   MaterialVersionRecord,
   SamplePoint,
   SourceImageRecord,
-  StorageStats,
 } from './types/material';
 import type { StudioSettings } from './types/settings';
 
@@ -38,10 +36,8 @@ export function App() {
 
   const [sourceImages, setSourceImages] = useState<SourceImageRecord[]>([]);
   const [materialSummaries, setMaterialSummaries] = useState<MaterialSummary[]>([]);
-  const [storageStats, setStorageStats] = useState<StorageStats | null>(null);
 
   const [activeSource, setActiveSource] = useState<SourceImageRecord | null>(null);
-  const [deduplicatedNotice, setDeduplicatedNotice] = useState(false);
   const [samplePoint, setSamplePoint] = useState<SamplePoint | null>(null);
 
   const [activeCreatedMaterial, setActiveCreatedMaterial] = useState<MaterialRecord | null>(null);
@@ -55,14 +51,12 @@ export function App() {
   const [generationError, setGenerationError] = useState<string | null>(null);
 
   const refreshData = useCallback(async () => {
-    const [sources, summaries, stats] = await Promise.all([
+    const [sources, summaries] = await Promise.all([
       listSourceImages(),
       listMaterialSummaries(),
-      getStorageStats(),
     ]);
     setSourceImages(sources);
     setMaterialSummaries(summaries);
-    setStorageStats(stats);
   }, []);
 
   useEffect(() => {
@@ -95,9 +89,8 @@ export function App() {
       .map((s) => s.material);
   }, [activeSource, materialSummaries]);
 
-  const handleSourceSelected = (record: SourceImageRecord, deduplicated: boolean) => {
+  const handleSourceSelected = (record: SourceImageRecord) => {
     setActiveSource(record);
-    setDeduplicatedNotice(deduplicated);
     setSamplePoint(null);
     setActiveCreatedMaterial(null);
     setActiveCreatedVersion(null);
@@ -109,7 +102,6 @@ export function App() {
     const src = await getSourceImage(sourceImageId);
     if (!src) return;
     setActiveSource(src);
-    setDeduplicatedNotice(true);
     setSamplePoint(null);
     setActiveCreatedMaterial(null);
     setActiveCreatedVersion(null);
@@ -241,7 +233,6 @@ export function App() {
     const src = await getSourceImage(summary.material.sourceImageId);
     if (!src) return;
     setActiveSource(src);
-    setDeduplicatedNotice(true);
     setSamplePoint(summary.material.samplePoint ? { ...summary.material.samplePoint } : null);
     setActiveCreatedMaterial(summary.material);
     setActiveCreatedVersion(summary.activeVersion);
@@ -291,10 +282,8 @@ export function App() {
                   setSamplePoint(null);
                   setActiveCreatedMaterial(null);
                   setActiveCreatedVersion(null);
-                  setDeduplicatedNotice(false);
                   setGenerationError(null);
                 }}
-                deduplicatedNotice={deduplicatedNotice}
               />
 
               <GenerationPanel
@@ -340,12 +329,12 @@ export function App() {
             onOpenMaterial={(id) => setSelectedMaterialId(id)}
             onToggleFavorite={handleToggleFavorite}
             onContinueInPicker={(id) => void handleContinueMaterialInPicker(id)}
+            onOpenSettings={() => setSettingsOpen(true)}
             onDataMutated={refreshData}
           />
         ) : (
           <LibraryView
             items={materialSummaries}
-            stats={storageStats}
             preferredUnit={settings.preferredUnit}
             onSelectMaterial={handleOpenInspector}
             onDuplicateMaterial={handleDuplicateMaterial}

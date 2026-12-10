@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, Plus, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
-import { cmToUnit, formatPhysicalScale, unitToCm } from '../../lib/units';
 import {
   COLOR_FAMILIES,
   MATERIAL_CATEGORIES,
@@ -10,53 +9,25 @@ import {
   type MaterialCategory,
   type MaterialMetadata,
   type MaterialRecord,
-  type PbrMapRefs,
-  type PbrMapType,
   type SurfaceFinish,
 } from '../../types/material';
-import type { MeasurementUnit } from '../../types/settings';
-import { PbrMapsSection } from './PbrMapsSection';
 
 interface MaterialSpecPanelProps {
   material: MaterialRecord;
-  preferredUnit: MeasurementUnit;
-  pbrMaps?: PbrMapRefs;
-  hasApiKey: boolean;
-  isGeneratingPbr: boolean;
-  pbrStatuses: Partial<Record<PbrMapType, 'generating' | 'done' | 'error'>>;
-  pbrError: string | null;
-  onGeneratePbrMaps: (mapTypes: PbrMapType[]) => void;
-  onInspectPbrChannel: (channel: PbrMapType) => void;
   onUpdate: (patch: { name?: string; metadata?: MaterialMetadata }) => Promise<void>;
 }
 
-export function MaterialSpecPanel({
-  material,
-  preferredUnit,
-  pbrMaps,
-  hasApiKey,
-  isGeneratingPbr,
-  pbrStatuses,
-  pbrError,
-  onGeneratePbrMaps,
-  onInspectPbrChannel,
-  onUpdate,
-}: MaterialSpecPanelProps) {
+export function MaterialSpecPanel({ material, onUpdate }: MaterialSpecPanelProps) {
   const { t } = useI18n();
   const [nameDraft, setNameDraft] = useState(material.name);
   const [metaDraft, setMetaDraft] = useState<MaterialMetadata>(material.metadata);
-  const [unit, setUnit] = useState<MeasurementUnit>(preferredUnit);
   const [tagInput, setTagInput] = useState('');
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copiedHex, setCopiedHex] = useState<string | null>(null);
 
   useEffect(() => {
     setNameDraft(material.name);
     setMetaDraft(material.metadata);
   }, [material.id, material.name, material.metadata]);
-
-  useEffect(() => {
-    setUnit(preferredUnit);
-  }, [preferredUnit]);
 
   const commitMeta = (nextMeta: MaterialMetadata) => {
     setMetaDraft(nextMeta);
@@ -72,10 +43,10 @@ export function MaterialSpecPanel({
     }
   };
 
-  const copyText = (key: string, text: string) => {
-    void navigator.clipboard?.writeText(text);
-    setCopiedKey(key);
-    window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1400);
+  const copyHex = (hex: string) => {
+    void navigator.clipboard?.writeText(hex);
+    setCopiedHex(hex);
+    window.setTimeout(() => setCopiedHex((cur) => (cur === hex ? null : cur)), 1400);
   };
 
   const handleAddTag = (e: React.FormEvent) => {
@@ -87,14 +58,6 @@ export function MaterialSpecPanel({
     }
     setTagInput('');
   };
-
-  const widthDisplay = cmToUnit(metaDraft.physicalScale.widthCm, unit);
-  const heightDisplay = cmToUnit(metaDraft.physicalScale.heightCm, unit);
-  const scaleReadout = formatPhysicalScale(
-    metaDraft.physicalScale.widthCm,
-    metaDraft.physicalScale.heightCm,
-    unit
-  );
 
   return (
     <div className="space-y-4">
@@ -127,12 +90,12 @@ export function MaterialSpecPanel({
           </span>
           <span className="text-[11px] text-[#5c5c58]">{metaDraft.primaryColor}</span>
         </div>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <div className="mt-2 flex flex-wrap gap-1.5">
           {metaDraft.dominantHexes.map((hex) => (
             <button
               key={hex}
               type="button"
-              onClick={() => copyText(hex, hex)}
+              onClick={() => copyHex(hex)}
               title={hex}
               className="inline-flex items-center gap-1.5 rounded-md border border-[#eaeae7] bg-white px-2 py-1 font-mono text-[10.5px] text-[#141414] transition-colors hover:border-[#141414]"
             >
@@ -140,14 +103,14 @@ export function MaterialSpecPanel({
                 className="h-2.5 w-2.5 rounded-full border border-black/15"
                 style={{ backgroundColor: hex }}
               />
-              <span>{copiedKey === hex ? t.spec.copied : hex}</span>
+              <span>{copiedHex === hex ? t.spec.copied : hex}</span>
             </button>
           ))}
         </div>
       </div>
 
       {/* Classification Grid */}
-      <div className="grid grid-cols-2 gap-2.5 border-t border-[#eaeae7] pt-3.5">
+      <div className="grid grid-cols-2 gap-2.5 border-t border-[#eaeae7] pt-4">
         <div>
           <label className="text-[10.5px] font-medium text-[#8a8a84]">{t.spec.category}</label>
           <select
@@ -211,132 +174,8 @@ export function MaterialSpecPanel({
         </div>
       </div>
 
-      {/* Physical Tile Scale for SketchUp */}
-      <div className="rounded-xl border border-[#eaeae7] bg-[#fafaf9] p-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-              {t.spec.physicalScaleTitle}
-            </p>
-            <p className="mt-0.5 text-[10.5px] text-[#5c5c58]">{t.spec.physicalScaleHint}</p>
-          </div>
-          <div className="flex rounded-md border border-[#eaeae7] bg-white p-0.5">
-            {(['in', 'cm', 'mm'] as MeasurementUnit[]).map((u) => (
-              <button
-                key={u}
-                type="button"
-                onClick={() => setUnit(u)}
-                className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${
-                  unit === u ? 'bg-[#141414] text-white' : 'text-[#5c5c58] hover:text-[#141414]'
-                }`}
-              >
-                {u}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <div className="flex items-center rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1">
-            <span className="text-[10.5px] font-medium text-[#8a8a84]">W</span>
-            <input
-              type="number"
-              min={1}
-              step="any"
-              value={widthDisplay}
-              onChange={(e) => {
-                const nextCm = unitToCm(Number(e.target.value), unit);
-                commitMeta({
-                  ...metaDraft,
-                  physicalScale: { ...metaDraft.physicalScale, widthCm: nextCm },
-                });
-              }}
-              className="w-full bg-transparent text-right text-[12px] font-medium text-[#141414] tabular-nums focus:outline-none"
-            />
-            <span className="ml-1 text-[10.5px] text-[#8a8a84]">{unit}</span>
-          </div>
-          <div className="flex items-center rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1">
-            <span className="text-[10.5px] font-medium text-[#8a8a84]">H</span>
-            <input
-              type="number"
-              min={1}
-              step="any"
-              value={heightDisplay}
-              onChange={(e) => {
-                const nextCm = unitToCm(Number(e.target.value), unit);
-                commitMeta({
-                  ...metaDraft,
-                  physicalScale: { ...metaDraft.physicalScale, heightCm: nextCm },
-                });
-              }}
-              className="w-full bg-transparent text-right text-[12px] font-medium text-[#141414] tabular-nums focus:outline-none"
-            />
-            <span className="ml-1 text-[10.5px] text-[#8a8a84]">{unit}</span>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => copyText('scale', scaleReadout)}
-          className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-medium text-[#5c5c58] hover:text-[#141414]"
-        >
-          {copiedKey === 'scale' ? (
-            <>
-              <Check className="h-3 w-3 text-emerald-700" /> {t.spec.copiedScale(scaleReadout)}
-            </>
-          ) : (
-            <>
-              <Copy className="h-3 w-3" /> {t.spec.copyScale(scaleReadout)}
-            </>
-          )}
-        </button>
-      </div>
-
-      {/* On-Demand PBR Maps Suite (Normal, Roughness, Height) */}
-      <PbrMapsSection
-        pbrMaps={pbrMaps}
-        hasApiKey={hasApiKey}
-        isGenerating={isGeneratingPbr}
-        mapStatuses={pbrStatuses}
-        errorMessage={pbrError}
-        onGenerate={onGeneratePbrMaps}
-        onInspectChannel={onInspectPbrChannel}
-      />
-
-      {/* V-Ray / Enscape Render Guidance */}
-      <div className="rounded-xl border border-[#eaeae7] bg-[#fafaf9] p-3">
-        <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-          {t.spec.renderHintsTitle}
-        </p>
-        <div className="mt-2 grid grid-cols-3 gap-1.5 text-center">
-          <div className="rounded-lg border border-[#eaeae7] bg-white p-1.5">
-            <p className="text-[10px] text-[#8a8a84]">{t.spec.roughness}</p>
-            <p className="mt-0.5 text-[12.5px] font-medium text-[#141414] tabular-nums">
-              {metaDraft.renderHints.roughness.toFixed(2)}
-            </p>
-          </div>
-          <div className="rounded-lg border border-[#eaeae7] bg-white p-1.5">
-            <p className="text-[10px] text-[#8a8a84]">{t.spec.reflection}</p>
-            <p className="mt-0.5 text-[12.5px] font-medium text-[#141414]">
-              {t.enums.reflectivity[metaDraft.renderHints.reflectivity]}
-            </p>
-          </div>
-          <div className="rounded-lg border border-[#eaeae7] bg-white p-1.5">
-            <p className="text-[10px] text-[#8a8a84]">{t.spec.bump}</p>
-            <p className="mt-0.5 text-[12.5px] font-medium text-[#141414]">
-              {t.enums.bumpStrength[metaDraft.renderHints.bumpStrength]}
-            </p>
-          </div>
-        </div>
-        {metaDraft.renderHints.notes && (
-          <p className="mt-2 text-[11px] leading-relaxed text-[#5c5c58]">
-            {metaDraft.renderHints.notes}
-          </p>
-        )}
-      </div>
-
-      {/* Semantic Tags */}
-      <div className="border-t border-[#eaeae7] pt-3.5">
+      {/* Tags */}
+      <div className="border-t border-[#eaeae7] pt-4">
         <span className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
           {t.spec.semanticTags}
         </span>
@@ -364,7 +203,7 @@ export function MaterialSpecPanel({
           ))}
         </div>
 
-        <form onSubmit={handleAddTag} className="mt-2 flex gap-1.5">
+        <form onSubmit={handleAddTag} className="mt-2.5 flex gap-1.5">
           <input
             type="text"
             value={tagInput}

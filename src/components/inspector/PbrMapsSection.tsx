@@ -11,6 +11,7 @@ interface PbrMapsSectionProps {
   errorMessage: string | null;
   onGenerate: (mapTypes: PbrMapType[]) => void;
   onInspectChannel: (channel: PbrMapType) => void;
+  onOpenSettings?: () => void;
 }
 
 export function PbrMapsSection({
@@ -21,6 +22,7 @@ export function PbrMapsSection({
   errorMessage,
   onGenerate,
   onInspectChannel,
+  onOpenSettings,
 }: PbrMapsSectionProps) {
   const { t } = useI18n();
   const [selected, setSelected] = useState<Record<PbrMapType, boolean>>({
@@ -150,6 +152,19 @@ export function PbrMapsSection({
           </>
         )}
       </button>
+
+      {!hasApiKey && onOpenSettings && (
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-2.5 py-1.5">
+          <span className="text-[10.5px] text-amber-900">{t.pbr.connectKeyHint}</span>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="shrink-0 text-[10.5px] font-medium text-[#141414] underline underline-offset-2 hover:opacity-75"
+          >
+            {t.generate.openSettings}
+          </button>
+        </div>
+      )}
 
       {hasAnyReady && (
         <p className="mt-1.5 text-center text-[10px] text-[#8a8a84]">

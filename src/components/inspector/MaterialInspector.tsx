@@ -7,6 +7,7 @@ import {
   Download,
   Grid3X3,
   History,
+  Layers,
   SlidersHorizontal,
   Square,
   Star,
@@ -49,6 +50,7 @@ import {
 import type { StudioSettings } from '../../types/settings';
 import { AdjustmentPanel } from './AdjustmentPanel';
 import { CubePreview3D } from './CubePreview3D';
+import { MaterialMapsPanel } from './MaterialMapsPanel';
 import { MaterialSpecPanel } from './MaterialSpecPanel';
 import {
   SingleSwatchViewport,
@@ -59,7 +61,7 @@ import { TileCheckViewport } from './TileCheckViewport';
 import { VersionsSourcePanel } from './VersionsSourcePanel';
 
 export type ViewportMode = 'swatch' | 'tile' | 'cube3d';
-export type InspectorTab = 'adjust' | 'spec' | 'versions';
+export type InspectorTab = 'adjust' | 'maps' | 'details' | 'versions';
 
 interface MaterialInspectorProps {
   summary: MaterialSummary;
@@ -70,6 +72,7 @@ interface MaterialInspectorProps {
   onOpenMaterial: (materialId: string) => void;
   onToggleFavorite: (materialId: string, favorite: boolean) => void;
   onContinueInPicker: (materialId: string) => void;
+  onOpenSettings: () => void;
   onDataMutated: () => Promise<void>;
 }
 
@@ -82,6 +85,7 @@ export function MaterialInspector({
   onOpenMaterial,
   onToggleFavorite,
   onContinueInPicker,
+  onOpenSettings,
   onDataMutated,
 }: MaterialInspectorProps) {
   const { t } = useI18n();
@@ -527,12 +531,6 @@ export function MaterialInspector({
 
         {/* Right Quick Actions & Export Menu */}
         <div className="flex items-center justify-end gap-1.5">
-          {exportNotice && (
-            <span className="hidden rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 xl:inline">
-              {exportNotice}
-            </span>
-          )}
-
           <button
             type="button"
             onClick={() => onToggleFavorite(material.id, !material.favorite)}
@@ -673,6 +671,12 @@ export function MaterialInspector({
             />
           )}
 
+          {exportNotice && (
+            <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-full border border-emerald-200 bg-emerald-50/95 px-3 py-1 text-[11.5px] font-medium text-emerald-800 shadow-xs backdrop-blur-xs">
+              {exportNotice}
+            </div>
+          )}
+
           {isIterating && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-white/80 backdrop-blur-[2px]">
               <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#d4d4d0] border-t-[#141414]" />
@@ -685,23 +689,25 @@ export function MaterialInspector({
 
         {/* Right Tabbed Inspector Sidebar */}
         <aside className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-[#eaeae7] bg-white lg:h-full">
-          <div className="grid shrink-0 grid-cols-3 border-b border-[#eaeae7] bg-[#f7f7f5] p-1">
+          <div className="grid shrink-0 grid-cols-4 border-b border-[#eaeae7] bg-[#f7f7f5] p-1">
             {(
               [
                 { id: 'adjust', label: t.inspector.sidebarAdjust, icon: SlidersHorizontal },
-                { id: 'spec', label: t.inspector.sidebarSpec, icon: Tag },
-                {
-                  id: 'versions',
-                  label: t.inspector.sidebarVersions(versions.length || summary.versionCount),
-                  icon: History,
-                },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => (
+                { id: 'maps', label: t.inspector.sidebarMaps, icon: Layers, dot: hasPbrMaps },
+                { id: 'details', label: t.inspector.sidebarDetails, icon: Tag },
+                { id: 'versions', label: t.inspector.sidebarVersions, icon: History },
+              ] as Array<{
+                id: InspectorTab;
+                label: string;
+                icon: typeof SlidersHorizontal;
+                dot?: boolean;
+              }>
+            ).map(({ id, label, icon: Icon, dot }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setInspectorTab(id)}
-                className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-[11.5px] font-medium transition-colors ${
+                className={`inline-flex items-center justify-center gap-1 rounded-md px-1 py-1.5 text-[11.5px] font-medium transition-colors ${
                   inspectorTab === id
                     ? 'bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                     : 'text-[#5c5c58] hover:text-[#141414]'
@@ -709,6 +715,7 @@ export function MaterialInspector({
               >
                 <Icon className="h-3 w-3 shrink-0" strokeWidth={1.6} />
                 <span className="truncate">{label}</span>
+                {dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />}
               </button>
             ))}
           </div>
@@ -723,8 +730,8 @@ export function MaterialInspector({
                 onUpdateCurrentVersion={handleUpdateCurrentVersion}
                 isSaving={isSavingAdj}
               />
-            ) : inspectorTab === 'spec' ? (
-              <MaterialSpecPanel
+            ) : inspectorTab === 'maps' ? (
+              <MaterialMapsPanel
                 material={material}
                 preferredUnit={settings.preferredUnit}
                 pbrMaps={activeVersion.pbrMaps}
@@ -734,8 +741,11 @@ export function MaterialInspector({
                 pbrError={pbrError}
                 onGeneratePbrMaps={(types) => void handleGeneratePbrMaps(types)}
                 onInspectPbrChannel={handleInspectPbrChannel}
+                onOpenSettings={onOpenSettings}
                 onUpdate={handleUpdateSpec}
               />
+            ) : inspectorTab === 'details' ? (
+              <MaterialSpecPanel material={material} onUpdate={handleUpdateSpec} />
             ) : (
               <VersionsSourcePanel
                 material={material}
@@ -753,6 +763,7 @@ export function MaterialInspector({
                 onRecolorHex={(hex) => void handleRecolorHex(hex)}
                 onUpscale={(edge) => void handleUpscale(edge)}
                 onContinueInSurfacePicker={() => onContinueInPicker(material.id)}
+                onOpenSettings={onOpenSettings}
               />
             )}
           </div>

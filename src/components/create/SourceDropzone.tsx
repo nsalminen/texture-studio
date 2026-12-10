@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Trash2, Upload } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
-import { formatBytes } from '../../lib/hash';
 import { extractImageFileFromClipboard, ingestLocalImage } from '../../lib/sourceIngest';
 import type { SourceImageRecord } from '../../types/material';
 
@@ -178,7 +177,7 @@ export function SourceDropzone({
                   <div className="px-2.5 py-2">
                     <p className="truncate text-[12px] font-medium text-[#141414]">{src.label}</p>
                     <p className="mt-0.5 text-[10.5px] text-[#8a8a84] tabular-nums">
-                      {src.width}×{src.height} · {formatBytes(src.byteSize)}
+                      {src.width} × {src.height} px
                     </p>
                   </div>
                   {count > 0 ? (

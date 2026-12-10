@@ -27,7 +27,6 @@ interface SurfacePickerCanvasProps {
   existingMaterials: MaterialRecord[];
   onInspectExistingMaterial?: (materialId: string) => void;
   onChangeSource: () => void;
-  deduplicatedNotice?: boolean;
 }
 
 function clamp01(n: number): number {
@@ -41,7 +40,6 @@ export function SurfacePickerCanvas({
   existingMaterials,
   onInspectExistingMaterial,
   onChangeSource,
-  deduplicatedNotice,
 }: SurfacePickerCanvasProps) {
   const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -189,11 +187,6 @@ export function SurfacePickerCanvas({
           <span className="hidden text-[11px] text-[#8a8a84] tabular-nums xl:inline">
             {sourceImage.width}×{sourceImage.height}
           </span>
-          {deduplicatedNotice && (
-            <span className="hidden rounded-full bg-[#f4f4f2] px-2 py-0.5 text-[10px] font-medium text-[#5c5c58] sm:inline">
-              {t.picker.cachedReused}
-            </span>
-          )}
         </div>
 
         {/* Tool + Zoom Controls */}
