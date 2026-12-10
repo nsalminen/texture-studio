@@ -50,6 +50,13 @@ export function saveSettings(settings: StudioSettings): void {
 }
 
 export async function fetchServerConfig(): Promise<{ hasServerApiKey: boolean }> {
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  const isLocalServer =
+    import.meta.env.DEV || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+  if (!isLocalServer) {
+    return { hasServerApiKey: false };
+  }
+
   try {
     const res = await fetch('/api/config');
     if (!res.ok) return { hasServerApiKey: false };

@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { geminiProxyPlugin } from './server/geminiProxyPlugin';
 
 export default defineConfig({
+  base: '/',
   plugins: [react(), tailwindcss(), geminiProxyPlugin()],
   server: {
     port: 5173,

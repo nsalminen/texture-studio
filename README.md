@@ -36,6 +36,12 @@ npm run dev
    # Add GEMINI_API_KEY=your-key-here
    ```
 
+## Deployment (GitHub Pages)
+
+Pushes to `main` automatically run typecheck, unit tests, and build via [deploy-pages.yml](.github/workflows/deploy-pages.yml) and publish the static bundle to **`https://texture-studio.nels.dev`**.
+
+In the GitHub repository settings under **Settings → Pages → Build and deployment**, make sure **Source** is set to **GitHub Actions**. When accessed on GitHub Pages, users connect via their own Gemini API key in **Settings** (stored locally in browser `localStorage`).
+
 ## Scripts
 
 ```bash
