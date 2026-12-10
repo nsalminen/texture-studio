@@ -1,5 +1,11 @@
 export type MeasurementUnit = 'in' | 'cm' | 'mm';
 export type Locale = 'en' | 'ko';
+export type StudioThinkingLevel = 'minimal' | 'medium' | 'high';
+
+export function supportsThinkingConfig(modelId: string): boolean {
+  const lower = modelId.trim().toLowerCase();
+  return lower.includes('nano-banana-3') || lower.includes('nano-banana-2.1');
+}
 
 export interface NanoBananaModelOption {
   id: string;
@@ -39,6 +45,7 @@ export interface StudioSettings {
   defaultSeamless: boolean;
   preferredUnit: MeasurementUnit;
   language: Locale;
+  thinkingLevel: StudioThinkingLevel;
 }
 
 export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
@@ -50,6 +57,7 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   defaultSeamless: true,
   preferredUnit: 'in',
   language: 'en',
+  thinkingLevel: 'high',
 };
 
 export function getActiveModelId(settings: StudioSettings): string {

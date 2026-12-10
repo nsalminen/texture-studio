@@ -18,10 +18,18 @@ export function loadSettings(): StudioSettings {
       window.localStorage.setItem(NB3_MIGRATION_KEY, '1');
     }
 
+    const thinkingLevel =
+      parsed.thinkingLevel === 'minimal' ||
+      parsed.thinkingLevel === 'medium' ||
+      parsed.thinkingLevel === 'high'
+        ? parsed.thinkingLevel
+        : DEFAULT_STUDIO_SETTINGS.thinkingLevel;
+
     return {
       ...DEFAULT_STUDIO_SETTINGS,
       ...parsed,
       model,
+      thinkingLevel,
       language: parsed.language === 'ko' ? 'ko' : 'en',
       defaultSize:
         typeof parsed.defaultSize === 'number' && parsed.defaultSize >= 256 && parsed.defaultSize <= 4096

@@ -1,3 +1,5 @@
+import type { StudioThinkingLevel } from './settings';
+
 export const MATERIAL_CATEGORIES = [
   'Wood',
   'Stone & Marble',
@@ -166,6 +168,7 @@ export interface GenerationParams {
   height: number;
   seamless: boolean;
   model: string;
+  thinkingLevel?: StudioThinkingLevel;
 }
 
 export type VersionKind = 'initial' | 'redo' | 'refine' | 'adjust' | 'duplicate';

@@ -36,6 +36,12 @@ export interface Messages {
     defaultSizeLabel: string;
     defaultSuffix: string;
     unitLabel: string;
+    thinkingLabel: string;
+    thinkingHint: string;
+    thinkingMinimal: string;
+    thinkingMedium: string;
+    thinkingHigh: string;
+    thinkingUnsupportedNote: string;
     cancel: string;
     save: string;
     modelDescriptions: Record<string, string>;

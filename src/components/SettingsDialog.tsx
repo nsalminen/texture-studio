@@ -3,9 +3,12 @@ import { Check, Eye, EyeOff, X } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import {
   NANO_BANANA_MODELS,
+  getActiveModelId,
+  supportsThinkingConfig,
   type Locale,
   type MeasurementUnit,
   type StudioSettings,
+  type StudioThinkingLevel,
 } from '../types/settings';
 
 interface SettingsDialogProps {
@@ -203,6 +206,44 @@ export function SettingsDialog({
                 className="min-w-0 flex-1 rounded border border-[#e6e6e3] bg-white px-2 py-1 font-mono text-[11.5px] text-[#141414] placeholder:text-[#8a8a84] focus:border-[#141414] focus:outline-none"
               />
             </label>
+          </div>
+
+          {/* De-Lighting Reasoning Depth (Nano Banana 3 / 2.1) */}
+          <div className="border-t border-[#eaeae7] pt-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11.5px] font-medium text-[#141414]">
+                {t.settings.thinkingLabel}
+              </label>
+              {!supportsThinkingConfig(getActiveModelId(draft)) && (
+                <span className="text-[10.5px] text-[#8a8a84]">
+                  {t.settings.thinkingUnsupportedNote}
+                </span>
+              )}
+            </div>
+            <div className="mt-1.5 grid grid-cols-3 rounded-lg border border-[#eaeae7] bg-[#f7f7f5] p-0.5">
+              {(
+                [
+                  { id: 'minimal', label: t.settings.thinkingMinimal },
+                  { id: 'medium', label: t.settings.thinkingMedium },
+                  { id: 'high', label: t.settings.thinkingHigh },
+                ] as Array<{ id: StudioThinkingLevel; label: string }>
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={!supportsThinkingConfig(getActiveModelId(draft))}
+                  onClick={() => setDraft({ ...draft, thinkingLevel: item.id })}
+                  className={`rounded-md py-1 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                    draft.thinkingLevel === item.id
+                      ? 'bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-[#5c5c58] hover:text-[#141414]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-[10.5px] text-[#8a8a84]">{t.settings.thinkingHint}</p>
           </div>
 
           {/* 3-Column Preferences Row: Language, Default Size, Physical Unit */}

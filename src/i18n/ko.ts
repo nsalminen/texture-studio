@@ -28,6 +28,12 @@ export const koMessages: Messages = {
     defaultSizeLabel: '기본 해상도',
     defaultSuffix: '기본값',
     unitLabel: '물리 치수 단위',
+    thinkingLabel: '디라이팅 추론 강도 (Nano Banana 3)',
+    thinkingHint: '추론 강도가 높을수록 햇빛 번짐과 주변 반사를 더 정확히 제거합니다.',
+    thinkingMinimal: '빠름',
+    thinkingMedium: '균형',
+    thinkingHigh: '정밀 디라이팅',
+    thinkingUnsupportedNote: 'Nano Banana 3 및 2.1 모델에서만 적용됩니다',
     cancel: '취소',
     save: '저장',
     modelDescriptions: {

@@ -28,6 +28,12 @@ export const enMessages: Messages = {
     defaultSizeLabel: 'Default Size',
     defaultSuffix: 'Default',
     unitLabel: 'Physical Unit',
+    thinkingLabel: 'De-Lighting Reasoning (Nano Banana 3)',
+    thinkingHint: 'Higher reasoning removes sunlight washout and reflections more accurately.',
+    thinkingMinimal: 'Fast',
+    thinkingMedium: 'Balanced',
+    thinkingHigh: 'Deep De-Light',
+    thinkingUnsupportedNote: 'Only applies to Nano Banana 3 and 2.1',
     cancel: 'Cancel',
     save: 'Save',
     modelDescriptions: {

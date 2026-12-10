@@ -1,7 +1,7 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { getMessages } from '../i18n/I18nContext';
 import { addMaterialVersion, createMaterialWithVersion, getImageBlob, getSourceImage } from './db';
-import { createThumbnailBlob } from './hash';
+import { createThumbnailBlob, loadImageFromBlob } from './hash';
 import { parseMaterialMetadata } from './metadataParser';
 import { buildFallbackTaggingPrompt, buildTextureGenerationPrompt } from './promptBuilder';
 import { buildDualSurfaceCues } from './surfaceCueBuilder';
@@ -20,33 +20,90 @@ import type {
   SamplePoint,
   SourceImageRecord,
 } from '../types/material';
-import { getActiveModelId, type StudioSettings } from '../types/settings';
+import {
+  getActiveModelId,
+  supportsThinkingConfig,
+  type StudioSettings,
+  type StudioThinkingLevel,
+} from '../types/settings';
 
-interface RawGenerationResponse {
+export interface RawGenerationResponse {
   imageBase64: string;
   mimeType: string;
   text: string;
 }
 
-interface ImageInputPart {
+export interface ImageInputPart {
   mimeType: string;
   dataBase64: string;
+}
+
+function toSdkThinkingLevel(level?: StudioThinkingLevel): ThinkingLevel | undefined {
+  switch (level) {
+    case 'minimal':
+      return ThinkingLevel.MINIMAL;
+    case 'medium':
+      return ThinkingLevel.MEDIUM;
+    case 'high':
+      return ThinkingLevel.HIGH;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Prepares a lossless PNG input for multi-turn Nano Banana 3 refinement, downscaling
+ * only if larger than `maxEdge` to stay comfortably within API payload limits.
+ */
+export async function prepareLosslessInputPng(blob: Blob, maxEdge = 2048): Promise<ImageInputPart> {
+  if (typeof document === 'undefined') {
+    return { mimeType: blob.type || 'image/png', dataBase64: await blobToBase64(blob) };
+  }
+  const img = await loadImageFromBlob(blob);
+  const longEdge = Math.max(img.naturalWidth, img.naturalHeight, 1);
+  if (longEdge <= maxEdge && blob.type === 'image/png') {
+    return { mimeType: 'image/png', dataBase64: await blobToBase64(blob) };
+  }
+  const scale = Math.min(1, maxEdge / longEdge);
+  const w = Math.max(1, Math.round(img.naturalWidth * scale));
+  const h = Math.max(1, Math.round(img.naturalHeight * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { mimeType: blob.type || 'image/png', dataBase64: await blobToBase64(blob) };
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, w, h);
+  const pngBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  const finalBlob = pngBlob ?? blob;
+  return {
+    mimeType: finalBlob.type || 'image/png',
+    dataBase64: await blobToBase64(finalBlob),
+  };
 }
 
 /**
  * Calls Nano Banana either directly via `@google/genai` (when the user entered a BYOK key in Settings,
  * enabling static deployments too) or via `/api/generate` (when using `.env.local` server-side key).
  */
-async function invokeNanoBanana(params: {
+export async function invokeNanoBanana(params: {
   settings: StudioSettings;
   hasServerApiKey: boolean;
   prompt: string;
   images: ImageInputPart[];
   aspectRatio: string;
   imageSize: '1K' | '2K' | '4K';
+  responseModalities?: Array<'TEXT' | 'IMAGE'>;
+  thinkingLevelOverride?: StudioThinkingLevel;
 }): Promise<RawGenerationResponse> {
   const model = getActiveModelId(params.settings);
   const clientKey = params.settings.apiKey.trim();
+  const thinkingLevel = params.thinkingLevelOverride ?? params.settings.thinkingLevel;
+  const useThinking = supportsThinkingConfig(model);
+  const modalities = params.responseModalities ?? ['TEXT', 'IMAGE'];
 
   if (clientKey) {
     const ai = new GoogleGenAI({ apiKey: clientKey });
@@ -57,15 +114,17 @@ async function invokeNanoBanana(params: {
     }));
     contents.push({ text: params.prompt });
 
+    const sdkLevel = useThinking ? toSdkThinkingLevel(thinkingLevel) : undefined;
     const response = await ai.models.generateContent({
       model,
       contents,
       config: {
-        responseModalities: ['TEXT', 'IMAGE'],
+        responseModalities: modalities,
         imageConfig: {
           aspectRatio: params.aspectRatio,
           imageSize: params.imageSize,
         },
+        ...(sdkLevel ? { thinkingConfig: { thinkingLevel: sdkLevel } } : {}),
       },
     });
 
@@ -108,6 +167,8 @@ async function invokeNanoBanana(params: {
       images: params.images,
       aspectRatio: params.aspectRatio,
       imageSize: params.imageSize,
+      responseModalities: modalities,
+      ...(useThinking ? { thinkingLevel } : {}),
     }),
   });
 
@@ -256,11 +317,15 @@ export async function generateNewMaterial(
     hasServerApiKey: req.hasServerApiKey,
   });
 
+  const resolvedModel = getActiveModelId(req.settings);
   const generationParams: GenerationParams = {
     width: req.width,
     height: req.height,
     seamless: req.seamless,
-    model: getActiveModelId(req.settings),
+    model: resolvedModel,
+    ...(supportsThinkingConfig(resolvedModel)
+      ? { thinkingLevel: req.settings.thinkingLevel }
+      : {}),
   };
 
   req.onStatus?.(st.caching);
@@ -303,11 +368,8 @@ export async function iterateMaterialVersion(
     if (!activeBlobRec) {
       throw new Error('Current texture blob missing from browser cache.');
     }
-    const currentThumb = await createThumbnailBlob(activeBlobRec.blob, 1536, 0.94);
-    images.push({
-      mimeType: currentThumb.type || 'image/jpeg',
-      dataBase64: await blobToBase64(currentThumb),
-    });
+    const losslessPart = await prepareLosslessInputPng(activeBlobRec.blob, 2048);
+    images.push(losslessPart);
   }
 
   if (req.material.sourceImageId && req.material.samplePoint) {
@@ -360,11 +422,15 @@ export async function iterateMaterialVersion(
     hasServerApiKey: req.hasServerApiKey,
   });
 
+  const resolvedModel = getActiveModelId(req.settings);
   const generationParams: GenerationParams = {
     width: req.width,
     height: req.height,
     seamless: req.seamless,
-    model: getActiveModelId(req.settings),
+    model: resolvedModel,
+    ...(supportsThinkingConfig(resolvedModel)
+      ? { thinkingLevel: req.settings.thinkingLevel }
+      : {}),
   };
 
   req.onStatus?.(st.savingVersion);

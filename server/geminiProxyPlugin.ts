@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import type { Plugin } from 'vite';
 import { loadEnv } from 'vite';
 
@@ -9,6 +9,26 @@ interface GenerateRequestBody {
   images: Array<{ mimeType: string; dataBase64: string }>;
   aspectRatio?: string;
   imageSize?: '1K' | '2K' | '4K';
+  thinkingLevel?: 'minimal' | 'medium' | 'high';
+  responseModalities?: Array<'TEXT' | 'IMAGE'>;
+}
+
+function toSdkThinkingLevel(level?: 'minimal' | 'medium' | 'high'): ThinkingLevel | undefined {
+  switch (level) {
+    case 'minimal':
+      return ThinkingLevel.MINIMAL;
+    case 'medium':
+      return ThinkingLevel.MEDIUM;
+    case 'high':
+      return ThinkingLevel.HIGH;
+    default:
+      return undefined;
+  }
+}
+
+function modelSupportsThinking(modelId: string): boolean {
+  const lower = modelId.trim().toLowerCase();
+  return lower.includes('nano-banana-3') || lower.includes('nano-banana-2.1');
 }
 
 interface TagRequestBody {
@@ -108,12 +128,19 @@ function createApiMiddleware(envKey: string | undefined) {
         if (body.aspectRatio) imageConfig.aspectRatio = body.aspectRatio;
         if (body.imageSize) imageConfig.imageSize = body.imageSize;
 
+        const sdkThinkingLevel = modelSupportsThinking(body.model)
+          ? toSdkThinkingLevel(body.thinkingLevel)
+          : undefined;
+
         const response = await ai.models.generateContent({
           model: body.model,
           contents,
           config: {
-            responseModalities: ['TEXT', 'IMAGE'],
+            responseModalities: body.responseModalities ?? ['TEXT', 'IMAGE'],
             ...(Object.keys(imageConfig).length > 0 ? { imageConfig } : {}),
+            ...(sdkThinkingLevel
+              ? { thinkingConfig: { thinkingLevel: sdkThinkingLevel } }
+              : {}),
           },
         });
 
