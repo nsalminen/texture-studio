@@ -2,6 +2,7 @@ import { attachPbrMapsToVersion, getImageBlob } from './db';
 import { loadImageFromBlob } from './hash';
 import { invokeNanoBanana, prepareLosslessInputPng } from './nanoBananaClient';
 import { buildPbrMapPrompt, normalizePbrRgba } from './pbrPromptBuilder';
+import { stitchSeamlessPbrRgba } from './seamlessMath';
 import {
   base64ToBlob,
   resampleTextureBlob,
@@ -14,7 +15,11 @@ import type {
 } from '../types/material';
 import type { StudioSettings } from '../types/settings';
 
-async function postProcessPbrBlob(blob: Blob, mapType: PbrMapType): Promise<Blob> {
+async function postProcessPbrBlob(
+  blob: Blob,
+  mapType: PbrMapType,
+  seamless: boolean
+): Promise<Blob> {
   if (typeof document === 'undefined') return blob;
   const img = await loadImageFromBlob(blob);
   const canvas = document.createElement('canvas');
@@ -26,6 +31,9 @@ async function postProcessPbrBlob(blob: Blob, mapType: PbrMapType): Promise<Blob
   ctx.drawImage(img, 0, 0);
   const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
   normalizePbrRgba(imgData.data, mapType);
+  if (seamless) {
+    stitchSeamlessPbrRgba(imgData.data, canvas.width, canvas.height, mapType, 3);
+  }
   ctx.putImageData(imgData, 0, 0);
 
   const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
@@ -88,8 +96,10 @@ export async function generatePbrMapsForVersion(
         });
 
         const rawBlob = base64ToBlob(raw.imageBase64, raw.mimeType);
-        const exactBlob = await resampleTextureBlob(rawBlob, width, height);
-        const normalizedBlob = await postProcessPbrBlob(exactBlob, mapType);
+        const exactBlob = await resampleTextureBlob(rawBlob, width, height, {
+          seamlessWrap: seamless,
+        });
+        const normalizedBlob = await postProcessPbrBlob(exactBlob, mapType, seamless);
 
         results[mapType] = { blob: normalizedBlob, width, height };
         req.onMapStatus?.(mapType, 'done');

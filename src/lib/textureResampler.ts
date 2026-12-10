@@ -69,13 +69,17 @@ export async function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /**
- * Resamples a generated image Blob to the exact requested pixel dimensions (e.g., 1000×1000 px)
- * using center-crop cover scaling so proportions are never distorted.
+ * Resamples a generated image Blob to the exact requested pixel dimensions (e.g., 1000×1000 px).
+ * When `seamlessWrap` is true:
+ * - Scales cleanly without slicing off outer edges (preserving edge wrap continuity)
+ * - Uses a 3×3 toroidally tiled intermediate canvas so bicubic resampling wraps across all 4 edges
+ *   with zero 1–2px clamp-to-edge border asymmetry.
  */
 export async function resampleTextureBlob(
   blob: Blob,
   targetWidth: number,
-  targetHeight: number
+  targetHeight: number,
+  options?: { seamlessWrap?: boolean }
 ): Promise<Blob> {
   const img = await loadImageFromBlob(blob);
   const srcW = img.naturalWidth;
@@ -91,25 +95,46 @@ export async function resampleTextureBlob(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable for texture resampling.');
 
-  const srcAspect = srcW / srcH;
-  const dstAspect = targetWidth / targetHeight;
-
-  let sx = 0;
-  let sy = 0;
-  let sw = srcW;
-  let sh = srcH;
-
-  if (srcAspect > dstAspect) {
-    sw = srcH * dstAspect;
-    sx = (srcW - sw) / 2;
-  } else if (srcAspect < dstAspect) {
-    sh = srcW / dstAspect;
-    sy = (srcH - sh) / 2;
-  }
-
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight);
+
+  if (options?.seamlessWrap) {
+    // Wrap-safe 3×3 toroidal resampling: prevents clamp-to-edge border blur and avoids cropping off edges
+    const pad = Math.max(8, Math.min(32, Math.round(Math.min(srcW, srcH) * 0.04)));
+    const tiledCanvas = document.createElement('canvas');
+    tiledCanvas.width = srcW + pad * 2;
+    tiledCanvas.height = srcH + pad * 2;
+    const tCtx = tiledCanvas.getContext('2d');
+
+    if (tCtx) {
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          tCtx.drawImage(img, pad + ox * srcW, pad + oy * srcH, srcW, srcH);
+        }
+      }
+      ctx.drawImage(tiledCanvas, pad, pad, srcW, srcH, 0, 0, targetWidth, targetHeight);
+    } else {
+      ctx.drawImage(img, 0, 0, srcW, srcH, 0, 0, targetWidth, targetHeight);
+    }
+  } else {
+    const srcAspect = srcW / srcH;
+    const dstAspect = targetWidth / targetHeight;
+
+    let sx = 0;
+    let sy = 0;
+    let sw = srcW;
+    let sh = srcH;
+
+    if (srcAspect > dstAspect) {
+      sw = srcH * dstAspect;
+      sx = (srcW - sw) / 2;
+    } else if (srcAspect < dstAspect) {
+      sh = srcW / dstAspect;
+      sy = (srcH - sh) / 2;
+    }
+
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight);
+  }
 
   const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!out) throw new Error('Failed to encode resampled PNG texture.');
