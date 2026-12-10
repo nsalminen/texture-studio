@@ -138,12 +138,42 @@ describe('PBR map suite prompting, pixel normalization & zip packing', () => {
     }
   });
 
-  it('lifts spurious mirror-gloss zeros on matte/textured materials in roughness maps', () => {
+  it('lifts spurious mirror-gloss zeros and automatically inverts desaturated-albedo roughness copies on matte materials', () => {
+    // 1) Without albedo: lifts stray gloss zeros above matte floor
     const data = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]);
     calibrateRoughnessRgba(data, 'Textured', 0.82);
-    // Matte rustic wood must never contain 0 (wet mirror gloss)
     expect(data[0]).toBeGreaterThanOrEqual(120);
     expect(data[4]).toBeGreaterThan(data[0]);
+
+    // 2) With albedo: detects a cedar-like +0.97 desaturated-albedo photocopy where dark cracks (15)
+    //    became glossy (12) and bright planks (190) became matte (210), and inverts cleanly!
+    const count = 64;
+    const albedo = new Uint8ClampedArray(count * 4);
+    const badRough = new Uint8ClampedArray(count * 4);
+    for (let i = 0; i < count; i++) {
+      const isCrack = i < 16;
+      const a = isCrack ? 18 : 185;
+      const r = isCrack ? 12 : 210; // Backwards! Crack is glossy, plank is matte
+      const p = i * 4;
+      albedo[p] = a;
+      albedo[p + 1] = a;
+      albedo[p + 2] = a;
+      albedo[p + 3] = 255;
+      badRough[p] = r;
+      badRough[p + 1] = r;
+      badRough[p + 2] = r;
+      badRough[p + 3] = 255;
+    }
+
+    calibrateRoughnessRgba(badRough, 'Textured', 0.82, albedo);
+
+    const crackRough = badRough[0]; // pixel 0 was dark crack
+    const plankRough = badRough[32 * 4]; // pixel 32 was bright smooth wood
+    // Cracks MUST now be rougher (brighter) than smooth planks, and both in realistic matte range!
+    expect(crackRough).toBeGreaterThan(plankRough);
+    expect(crackRough).toBeGreaterThanOrEqual(230);
+    expect(plankRough).toBeGreaterThanOrEqual(160);
+    expect(plankRough).toBeLessThanOrEqual(215);
   });
 
   it('enforces strict monochrome grayscale on roughness and height maps', () => {
@@ -164,7 +194,8 @@ describe('PBR map suite prompting, pixel normalization & zip packing', () => {
     const nx0 = (data[0] / 255) * 2 - 1;
     const ny0 = (data[1] / 255) * 2 - 1;
     const nz0 = (data[2] / 255) * 2 - 1;
-    expect(nz0).toBeGreaterThan(0);
+    expect(nz0).toBeGreaterThanOrEqual(0.5);
+    expect(data[2]).toBeGreaterThanOrEqual(192);
     expect(Math.hypot(nx0, ny0, nz0)).toBeCloseTo(1, 1);
 
     // Pixel 1 was flat neutral (128, 128, 255); remains ~flat neutral

@@ -43,28 +43,43 @@ Using dense 3D surface perception on Image 1, generate a mathematically clean Op
 
 NORMAL MAP SPECIFICATION:
 - Flat unperturbed areas MUST be neutral tangent-space blue-violet RGB(128, 128, 255) (#8080FF).
-- Encode smooth, physically accurate micro-surface slopes for ${subMaterial} (${finish}): raised faces/planks/tiles/threads, recessed grout lines, wood pores, bevels, and subtle tactile relief appropriate for "${renderHints.bumpStrength}" bump depth.
+- Encode smooth, physically accurate micro-surface slopes for ${subMaterial} (${finish}): raised faces/planks/battens/tiles/threads, recessed grout lines, wood pores, bevels, and tactile relief appropriate for "${renderHints.bumpStrength}" bump depth.
+- Keep normal slopes natural and well-behaved (avoid extreme clipped neon cyan/yellow vertical cliffs that cause dark grazing artifacts).
 - NEVER copy albedo pigment colors or painted patterns into the normal map unless they correspond to real physical 3D surface elevation changes.
 
 ${alignmentRules}`;
   }
 
   if (mapType === 'roughness') {
+    const isMatteClass =
+      (finish === 'Matte' || finish === 'Textured' || finish === 'Woven') &&
+      renderHints.roughness >= 0.65;
     const targetByte = Math.round(Math.max(0.08, Math.min(0.95, renderHints.roughness)) * 255);
+
+    const roughnessGuidance = isMatteClass
+      ? `- THIS IS A MATTE / ROUGH ARCHITECTURAL MATERIAL (${finish}, baseline roughness ~${renderHints.roughness.toFixed(
+          2
+        )}):
+  - The ENTIRE map MUST stay in a bright light-gray range (175–248) with ZERO black or dark-gray pixels.
+  - Deep crevices, dark cracks, plank gaps, rough weathered bark, knots, porous pits, and mortar grout MUST be the BRIGHTEST near-white values (225–248 = completely matte, zero specular shine).
+  - Slightly smoother worn plank faces or raised ridges are moderately lighter gray (175–208).
+  - CRITICAL ANTI-PHOTOCOPY RULE: Do NOT output a black-and-white/desaturated copy of Image 1! In a real roughness map, dark shadow gaps and dark rough bark are BRIGHT WHITE, never dark gray or black.`
+      : `- Pure monochrome grayscale ONLY (no color tinting), centered around ~${targetByte}/255:
+  - Darker values (20–95) = smoother, glossier, more reflective areas (e.g., glazed ceramic tile faces, polished marble, satin lacquer).
+  - Mid-gray values (105–175) = honed stone, satin finishes, brushed metal.
+  - Brighter values (185–248) = rough, matte, porous areas (e.g., matte mortar grout joints, deep pores, crevices).
+- Differentiate surface material boundaries accurately (for example, glossy tile glazing vs. bright rough matte grout lines).
+- CRITICAL: Do NOT simply desaturate Image 1 into grayscale—dark crevices and matte joints MUST be BRIGHT gray (190–248), NEVER black.`;
+
     return `You are a physically-based rendering (PBR) material artist generating a linear Grayscale Roughness Map for V-Ray and Enscape.
 
 TASK:
 Analyze Image 1 and generate a strictly monochrome grayscale Roughness Map representing true physical micro-surface roughness across this ${subMaterial} (${finish} finish, average roughness ~${renderHints.roughness.toFixed(
       2
-    )}, centered around gray value ~${targetByte}/255).
+    )}).
 
 ROUGHNESS MAP SPECIFICATION:
-- Pure monochrome grayscale ONLY (no color tinting):
-  - Darker values (20–95) = smoother, glossier, more reflective areas (e.g., glazed ceramic tile faces, polished marble veins, satin lacquer).
-  - Mid-gray values (105–175) = honed stone, satin finishes, brushed metal or worn smooth timber.
-  - Brighter values (180–245) = rough, matte, porous areas (e.g., raw aged wood, matte mortar grout joints, deep wood pores, rough bark, raw woven textile threads, matte plaster).
-- Differentiate surface material boundaries accurately (for example, glossy tile glazing vs. rough matte grout lines, or slightly worn wood grain vs. rough unfinished bark/recesses).
-- CRITICAL: Do NOT invert or copy albedo luminance—a dark matte wood knot, dark bark, or dark fabric is ROUGH and MUST stay BRIGHT gray (190–245), NOT black/glossy.
+${roughnessGuidance}
 
 ${alignmentRules}`;
   }
@@ -88,7 +103,9 @@ ${alignmentRules}`;
 /**
  * Enforces mathematically valid PBR channel semantics on raw RGBA pixel data:
  * - `roughness` & `height`: strict monochrome luminance (R === G === B)
- * - `normal`: re-normalizes tangent-space (nx, ny, nz) vectors to unit length with healthy nz >= 0.35
+ * - `normal`: re-normalizes OpenGL tangent-space (nx, ny, nz) vectors to unit length,
+ *   preserving exact slope direction while clamping grazing tilt so nz >= 0.55 (B >= 198)
+ *   to eliminate dark backface artifacts on steep rustic ridges.
  */
 export function normalizePbrRgba(rgba: Uint8ClampedArray, mapType: PbrMapType): void {
   if (mapType === 'roughness' || mapType === 'height') {
@@ -102,16 +119,25 @@ export function normalizePbrRgba(rgba: Uint8ClampedArray, mapType: PbrMapType): 
     return;
   }
 
-  // OpenGL tangent-space Normal map unit vector normalization with safe positive Z floor
+  // OpenGL tangent-space Normal map unit vector normalization with direction-preserving Z floor
+  const maxSlopeRatio = 1.45; // Guarantees normalized nz >= 1 / sqrt(1 + 1.45^2) ≈ 0.567 (B >= 200)
   for (let i = 0; i < rgba.length; i += 4) {
-    const nx = (rgba[i] / 255) * 2 - 1;
-    const ny = (rgba[i + 1] / 255) * 2 - 1;
-    const nz = Math.max(0.35, (rgba[i + 2] / 255) * 2 - 1);
-    const len = Math.hypot(nx, ny, nz) || 1;
+    let nx = (rgba[i] / 255) * 2 - 1;
+    let ny = (rgba[i + 1] / 255) * 2 - 1;
+    const nz = Math.max(0.55, (rgba[i + 2] / 255) * 2 - 1);
 
+    const xyLen = Math.hypot(nx, ny);
+    const maxXY = nz * maxSlopeRatio;
+    if (xyLen > maxXY && xyLen > 1e-6) {
+      const scale = maxXY / xyLen;
+      nx *= scale;
+      ny *= scale;
+    }
+
+    const len = Math.hypot(nx, ny, nz) || 1;
     rgba[i] = Math.max(0, Math.min(255, Math.round(((nx / len) * 0.5 + 0.5) * 255)));
     rgba[i + 1] = Math.max(0, Math.min(255, Math.round(((ny / len) * 0.5 + 0.5) * 255)));
-    rgba[i + 2] = Math.max(128, Math.min(255, Math.round(((nz / len) * 0.5 + 0.5) * 255)));
+    rgba[i + 2] = Math.max(192, Math.min(255, Math.round(((nz / len) * 0.5 + 0.5) * 255)));
     rgba[i + 3] = 255;
   }
 }
@@ -196,12 +222,7 @@ function bumpStrengthToNormalGain(bumpStrength: RenderHints['bumpStrength']): nu
 
 /**
  * Calibrates a generative Height map so high-relief rustic surfaces (e.g. aged cedar battens,
- * rough bark, deep joints) never blow out into harsh 0–255 binary spikes in V-Ray / Enscape:
- * - Converts to clean monochrome luminance
- * - Applies a subtle 1-pass binomial denoise to remove 1px halo ringing
- * - Re-centers gently around neutral mid-gray (128) and softly compresses extreme dynamic range
- *   only when it exceeds the architectural relief ceiling for `bumpStrength` (leaving already-subtle
- *   materials like plaster untouched in contrast).
+ * rough bark, deep joints) never blow out into harsh 0–255 binary spikes in V-Ray / Enscape.
  */
 export function calibrateHeightRgba(
   rgba: Uint8ClampedArray,
@@ -222,7 +243,6 @@ export function calibrateHeightRgba(
   // Gentle 3×3 denoise kills 1px ringing without blurring architectural bevels
   const smoothed = binomialBlurPass(raw, width, height, seamless);
 
-  // Compute histogram percentiles (2nd, 50th, 98th) in O(N)
   const hist = new Uint32Array(256);
   for (let i = 0; i < count; i++) {
     const bin = Math.max(0, Math.min(255, Math.round(smoothed[i])));
@@ -245,16 +265,13 @@ export function calibrateHeightRgba(
 
   const halfSpread = Math.max(1, (p98 - p02) * 0.5);
   const maxHalfRange = bumpStrengthToMaxHeightHalfRange(bumpStrength);
-  // Only compress when the generated height map is overly intense; never over-amplify flat plaster
   const scale = halfSpread > maxHalfRange ? maxHalfRange / halfSpread : 1.0;
 
-  // Gently recenter median toward neutral 128 so displacement doesn't offset the whole surface plane
   const centerShift = 128 - p50;
   const maxAllowedOffset = maxHalfRange + 12;
 
   for (let i = 0; i < count; i++) {
     const centered = (smoothed[i] - p50) * scale;
-    // Soft knee keeps extreme outliers smoothly inside architectural displacement bounds
     const soft =
       Math.abs(centered) > maxAllowedOffset
         ? Math.sign(centered) *
@@ -274,11 +291,8 @@ export function calibrateHeightRgba(
 }
 
 /**
- * Derives a mathematically exact, pixel-aligned OpenGL (+Y green up) tangent-space Normal Map
- * directly from a calibrated grayscale Height RGBA buffer using multi-scale Scharr 3×3 derivatives.
- * - Guarantees 100% sub-pixel alignment with Height & Albedo
- * - Guarantees valid OpenGL (+Y up, +X right, +Z out) unit vectors with zero black grazing artifacts
- * - Wraps toroidally across all 4 borders when `seamless === true`
+ * Derives an OpenGL (+Y green up) tangent-space Normal Map from a grayscale Height RGBA buffer.
+ * Available as a utility for height-only workflows and unit verification.
  */
 export function deriveNormalFromHeightRgba(
   heightRgba: Uint8ClampedArray,
@@ -293,7 +307,6 @@ export function deriveNormalFromHeightRgba(
     fine[i] = heightRgba[i * 4] / 255;
   }
 
-  // Macro bevel field (3 passes of binomial blur captures clean plank bevels & rafter steps)
   let macro = binomialBlurPass(fine, width, height, seamless);
   macro = binomialBlurPass(macro, width, height, seamless);
   macro = binomialBlurPass(macro, width, height, seamless);
@@ -311,7 +324,6 @@ export function deriveNormalFromHeightRgba(
     const bc = sampleGray(field, width, height, x, y + 1, seamless);
     const br = sampleGray(field, width, height, x + 1, y + 1, seamless);
 
-    // Normalized Scharr 3×3 kernel (sum of positive weights = 16 -> derivative scale = 1/32 * 2)
     const gx = (-3 * tl + 3 * tr - 10 * ml + 10 * mr - 3 * bl + 3 * br) / 16;
     const gy = (-3 * tl - 10 * tc - 3 * tr + 3 * bl + 10 * bc + 3 * br) / 16;
     return [gx, gy];
@@ -322,16 +334,12 @@ export function deriveNormalFromHeightRgba(
       const [fgx, fgy] = scharrGrad(fine, x, y);
       const [mgx, mgy] = scharrGrad(macro, x, y);
 
-      // Blend crisp fine grain detail (55%) with smooth macro architectural relief (45%)
       const gx = fgx * 0.55 + mgx * 0.45;
       const gy = fgy * 0.55 + mgy * 0.45;
 
-      // OpenGL tangent-space convention (+X right, +Y up):
-      // Rising left->right (gx > 0) faces LEFT (-X), rising top->bottom (gy > 0) faces UP (+Y)
       let nx = -gx * gain;
       let ny = gy * gain;
 
-      // Smoothly cap steepness so grazing angles never invert or render black artifacts (nz >= ~0.62)
       const slopeMag = Math.hypot(nx, ny);
       if (slopeMag > 0.0001) {
         const cappedMag = 1.2 * Math.tanh(slopeMag / 1.2);
@@ -346,7 +354,7 @@ export function deriveNormalFromHeightRgba(
       const p = (y * width + x) * 4;
       out[p] = Math.max(0, Math.min(255, Math.round(((nx / len) * 0.5 + 0.5) * 255)));
       out[p + 1] = Math.max(0, Math.min(255, Math.round(((ny / len) * 0.5 + 0.5) * 255)));
-      out[p + 2] = Math.max(128, Math.min(255, Math.round(((nz / len) * 0.5 + 0.5) * 255)));
+      out[p + 2] = Math.max(192, Math.min(255, Math.round(((nz / len) * 0.5 + 0.5) * 255)));
       out[p + 3] = 255;
     }
   }
@@ -355,31 +363,135 @@ export function deriveNormalFromHeightRgba(
 }
 
 /**
- * Calibrates a grayscale Roughness map to prevent matte/rustic surfaces from accidentally
- * receiving mirror-glossy dark spots (e.g. dark wood knots or weathered bark mistaken for gloss).
+ * Calibrates a grayscale Roughness map to guarantee physical realism:
+ * - Strictly enforces monochrome luminance (R === G === B).
+ * - For matte/textured/woven materials (`baselineRoughness >= 0.65`):
+ *   1. If `albedoRgba` is provided, checks Pearson correlation between albedo luminance and
+ *      roughness gray. When `corr > 0.60` (a classic desaturated-albedo photocopy where dark
+ *      wood cracks/bark/crevices were mistakenly mapped to low glossy roughness values),
+ *      automatically inverts the relative micro-variation so crevices/bark become the ROUGHEST
+ *      near-white values (`~225–248`) and smooth plank faces sit around `baselineRoughness`.
+ *   2. Enforces a physical matte floor so raw wood/plaster/fabric never shows wet-plastic gloss.
  */
 export function calibrateRoughnessRgba(
   rgba: Uint8ClampedArray,
   finish: SurfaceFinish,
-  baselineRoughness: number
+  baselineRoughness: number,
+  albedoRgba?: Uint8ClampedArray
 ): void {
+  const count = Math.floor(rgba.length / 4);
+  if (count === 0) return;
+
+  const roughGray = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const p = i * 4;
+    roughGray[i] = 0.2126 * rgba[p] + 0.7152 * rgba[p + 1] + 0.0722 * rgba[p + 2];
+  }
+
   const isMatteClass =
     (finish === 'Matte' || finish === 'Textured' || finish === 'Woven') &&
     baselineRoughness >= 0.65;
 
-  const minFloor = isMatteClass
-    ? Math.round(Math.max(0.38, baselineRoughness - 0.32) * 255)
-    : 0;
-
-  for (let i = 0; i < rgba.length; i += 4) {
-    let gray = Math.round(0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2]);
-    if (minFloor > 0) {
-      // Smoothly remap [0..255] -> [minFloor..250] preserving relative matte variation
-      gray = Math.round(minFloor + (gray / 255) * (250 - minFloor));
+  if (!isMatteClass) {
+    for (let i = 0; i < count; i++) {
+      const g = Math.max(0, Math.min(255, Math.round(roughGray[i])));
+      const p = i * 4;
+      rgba[p] = g;
+      rgba[p + 1] = g;
+      rgba[p + 2] = g;
+      rgba[p + 3] = 255;
     }
-    rgba[i] = gray;
-    rgba[i + 1] = gray;
-    rgba[i + 2] = gray;
-    rgba[i + 3] = 255;
+    return;
+  }
+
+  // Detect desaturated-albedo photocopy bug on matte/rustic materials
+  let isInvertedAlbedoCopy = false;
+  if (albedoRgba && albedoRgba.length === rgba.length) {
+    const step = Math.max(1, Math.floor(count / 16384));
+    let sumA = 0;
+    let sumR = 0;
+    let n = 0;
+    for (let i = 0; i < count; i += step) {
+      const p = i * 4;
+      const a = 0.2126 * albedoRgba[p] + 0.7152 * albedoRgba[p + 1] + 0.0722 * albedoRgba[p + 2];
+      sumA += a;
+      sumR += roughGray[i];
+      n++;
+    }
+    if (n > 1) {
+      const meanA = sumA / n;
+      const meanR = sumR / n;
+      let cov = 0;
+      let varA = 0;
+      let varR = 0;
+      for (let i = 0; i < count; i += step) {
+        const p = i * 4;
+        const da =
+          0.2126 * albedoRgba[p] + 0.7152 * albedoRgba[p + 1] + 0.0722 * albedoRgba[p + 2] - meanA;
+        const dr = roughGray[i] - meanR;
+        cov += da * dr;
+        varA += da * da;
+        varR += dr * dr;
+      }
+      const stdA = Math.sqrt(varA / n);
+      const stdR = Math.sqrt(varR / n);
+      const corr = stdA > 4 && stdR > 4 ? cov / (n * stdA * stdR) : 0;
+      // Only treat as an albedo photocopy when there is meaningful brightness variation and strong +corr
+      if (corr > 0.6 && stdA >= 12) {
+        isInvertedAlbedoCopy = true;
+      }
+    }
+  }
+
+  const targetLow = Math.round(Math.max(0.58, baselineRoughness - 0.16) * 255);
+  const targetHigh = 248;
+
+  if (isInvertedAlbedoCopy) {
+    // Invert relative variation so dark shadow cracks & rough bark become ROUGHEST (~230–248)
+    // and lighter smooth wood faces sit cleanly around ~targetLow..baseline
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < count; i++) {
+      hist[Math.max(0, Math.min(255, Math.round(roughGray[i])))]++;
+    }
+    const pct = (frac: number): number => {
+      const target = Math.floor(count * frac);
+      let acc = 0;
+      for (let v = 0; v < 256; v++) {
+        acc += hist[v];
+        if (acc >= target) return v;
+      }
+      return 128;
+    };
+    const p02 = pct(0.02);
+    const p98 = pct(0.98);
+    const span = Math.max(16, p98 - p02);
+
+    for (let i = 0; i < count; i++) {
+      // Normalized 0 (darkest albedo/crack) -> 1 (brightest albedo/wood)
+      const norm = Math.max(0, Math.min(1, (roughGray[i] - p02) / span));
+      // Invert: norm=0 (crack/bark) -> targetHigh (248); norm=1 (smooth wood) -> targetLow (~168)
+      const val = Math.round(targetHigh - norm * (targetHigh - targetLow));
+      const p = i * 4;
+      rgba[p] = val;
+      rgba[p + 1] = val;
+      rgba[p + 2] = val;
+      rgba[p + 3] = 255;
+    }
+    return;
+  }
+
+  // Model generated proper roughness; softly lift any stray dark pixels above physical matte floor
+  const minFloor = Math.round(Math.max(0.48, baselineRoughness - 0.28) * 255);
+  for (let i = 0; i < count; i++) {
+    let g = roughGray[i];
+    if (g < minFloor) {
+      g = minFloor + (g / Math.max(1, minFloor)) * 12;
+    }
+    const clamped = Math.max(minFloor, Math.min(250, Math.round(g)));
+    const p = i * 4;
+    rgba[p] = clamped;
+    rgba[p + 1] = clamped;
+    rgba[p + 2] = clamped;
+    rgba[p + 3] = 255;
   }
 }
