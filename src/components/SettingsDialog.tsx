@@ -3,6 +3,7 @@ import { Check, Eye, EyeOff, X } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import {
   NANO_BANANA_MODELS,
+  RESOLUTION_TIERS,
   getActiveModelId,
   supportsThinkingConfig,
   type Locale,
@@ -18,8 +19,6 @@ interface SettingsDialogProps {
   hasServerApiKey: boolean;
   onSave: (next: StudioSettings) => void;
 }
-
-const SIZE_PRESETS = [512, 1000, 1024, 2048, 4096];
 
 export function SettingsDialog({
   open,
@@ -275,9 +274,10 @@ export function SettingsDialog({
                 onChange={(e) => setDraft({ ...draft, defaultSize: Number(e.target.value) })}
                 className="mt-1.5 w-full rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 text-[12px] text-[#141414] tabular-nums focus:border-[#141414] focus:bg-white focus:outline-none"
               >
-                {SIZE_PRESETS.map((sz) => (
-                  <option key={sz} value={sz}>
-                    {sz}×{sz} px{sz === 1000 ? ` (${t.settings.defaultSuffix})` : ''}
+                {RESOLUTION_TIERS.map((tier) => (
+                  <option key={tier.label} value={tier.px}>
+                    {tier.label} ({tier.px}×{tier.px})
+                    {tier.px === 1024 ? ` · ${t.settings.defaultSuffix}` : ''}
                   </option>
                 ))}
               </select>

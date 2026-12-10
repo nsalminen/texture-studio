@@ -86,7 +86,7 @@ export const enMessages: Messages = {
     missingKeyTitle: 'Add Gemini API key',
     missingKeyBody: 'Enter your API key in Settings to generate textures.',
     openSettings: 'Open Settings',
-    sizeLabel: 'Resolution (px)',
+    sizeLabel: 'Resolution',
     usePresets: 'Presets',
     customSize: 'Custom',
     seamlessTitle: 'Seamless Tile',

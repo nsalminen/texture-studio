@@ -20,9 +20,7 @@ import type {
   MaterialVersionRecord,
   SamplePoint,
 } from '../../types/material';
-import type { StudioSettings } from '../../types/settings';
-
-const RESOLUTION_PRESETS = [512, 1000, 1024, 2048, 4096];
+import { RESOLUTION_TIERS, type StudioSettings } from '../../types/settings';
 
 interface GenerationPanelProps {
   samplePoint: SamplePoint | null;
@@ -109,7 +107,7 @@ export function GenerationPanel({
     setCustomDims(false);
   };
 
-  const clampDim = (val: number) => Math.max(256, Math.min(4096, Math.round(val) || 1000));
+  const clampDim = (val: number) => Math.max(256, Math.min(4096, Math.round(val) || 1024));
 
   const handleSubmitInitial = (e: React.FormEvent) => {
     e.preventDefault();
@@ -196,21 +194,22 @@ export function GenerationPanel({
           </div>
 
           {!customDims ? (
-            <div className="mt-1.5 grid grid-cols-5 gap-1">
-              {RESOLUTION_PRESETS.map((sz) => {
-                const selected = width === sz && height === sz;
+            <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+              {RESOLUTION_TIERS.map((tier) => {
+                const selected = width === tier.px && height === tier.px;
                 return (
                   <button
-                    key={sz}
+                    key={tier.label}
                     type="button"
-                    onClick={() => handleSelectPreset(sz)}
-                    className={`rounded-lg border py-1.5 text-[11.5px] font-medium tabular-nums transition-colors ${
+                    onClick={() => handleSelectPreset(tier.px)}
+                    title={`${tier.px} × ${tier.px} px`}
+                    className={`rounded-lg border py-1.5 text-[12px] font-medium tabular-nums transition-colors ${
                       selected
                         ? 'border-[#141414] bg-[#141414] text-white'
                         : 'border-[#eaeae7] bg-[#fafaf9] text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
                     }`}
                   >
-                    {sz}
+                    {tier.label}
                   </button>
                 );
               })}

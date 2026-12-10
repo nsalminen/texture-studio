@@ -321,7 +321,7 @@ export interface Messages {
     regeneratingVariation: string;
     applyingRefinement: string;
     recoloringHex: (hex: string) => string;
-    upscaling: (tier: '2K' | '4K') => string;
+    upscaling: (tier: '2K' | '3K' | '4K') => string;
     healingSeams: string;
     flatteningLighting: string;
     updatingMetadata: string;

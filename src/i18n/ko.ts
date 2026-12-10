@@ -85,7 +85,7 @@ export const koMessages: Messages = {
     missingKeyTitle: 'Gemini API 키 필요',
     missingKeyBody: '텍스처를 생성하려면 설정에서 Gemini API 키를 입력해 주세요.',
     openSettings: '설정 열기',
-    sizeLabel: '해상도 (px)',
+    sizeLabel: '해상도',
     usePresets: '프리셋',
     customSize: '직접 입력',
     seamlessTitle: '심리스 타일링',

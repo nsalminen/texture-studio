@@ -172,7 +172,7 @@ ${buildMetadataJsonInstructions(locale)}`;
 export function computeUpscaledDimensions(
   currentWidth: number,
   currentHeight: number,
-  targetLongEdge: 2048 | 4096
+  targetLongEdge: 2048 | 3072 | 4096
 ): { width: number; height: number } {
   const safeW = Math.max(64, currentWidth);
   const safeH = Math.max(64, currentHeight);

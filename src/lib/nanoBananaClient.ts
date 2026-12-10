@@ -633,7 +633,7 @@ export async function recolorMaterialWithHex(
 export interface UpscaleMaterialRequest {
   material: MaterialRecord;
   baseVersion: MaterialVersionRecord;
-  targetLongEdge: 2048 | 4096;
+  targetLongEdge: 2048 | 3072 | 4096;
   settings: StudioSettings;
   hasServerApiKey: boolean;
   onStatus?: (stage: string) => void;
@@ -670,7 +670,9 @@ export async function upscaleMaterialVersion(
     materialName: req.material.name,
   });
 
-  req.onStatus?.(st.upscaling(req.targetLongEdge === 4096 ? '4K' : '2K'));
+  const tierLabel: '2K' | '3K' | '4K' =
+    req.targetLongEdge === 4096 ? '4K' : req.targetLongEdge === 3072 ? '3K' : '2K';
+  req.onStatus?.(st.upscaling(tierLabel));
   const raw = await invokeNanoBanana({
     settings: req.settings,
     hasServerApiKey: req.hasServerApiKey,
@@ -702,7 +704,7 @@ export async function upscaleMaterialVersion(
     materialId: req.material.id,
     parentVersionId: req.baseVersion.id,
     kind: 'upscale',
-    note: `${targetW}×${targetH} px (${req.targetLongEdge === 4096 ? '4K' : '2K'})`,
+    note: `${targetW}×${targetH} px (${tierLabel})`,
     generationParams,
     textureBlob: exactBlob,
     adjustments: { ...req.baseVersion.adjustments },

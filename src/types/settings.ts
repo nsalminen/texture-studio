@@ -2,6 +2,25 @@ export type MeasurementUnit = 'in' | 'cm' | 'mm';
 export type Locale = 'en' | 'ko';
 export type StudioThinkingLevel = 'minimal' | 'medium' | 'high';
 
+export interface ResolutionTier {
+  label: '1K' | '2K' | '3K' | '4K';
+  px: 1024 | 2048 | 3072 | 4096;
+}
+
+export const RESOLUTION_TIERS: readonly ResolutionTier[] = [
+  { label: '1K', px: 1024 },
+  { label: '2K', px: 2048 },
+  { label: '3K', px: 3072 },
+  { label: '4K', px: 4096 },
+] as const;
+
+export function snapToResolutionTierPx(size: number): 1024 | 2048 | 3072 | 4096 {
+  if (size > 3584) return 4096;
+  if (size > 2560) return 3072;
+  if (size > 1536) return 2048;
+  return 1024;
+}
+
 export function supportsThinkingConfig(modelId: string): boolean {
   const lower = modelId.trim().toLowerCase();
   return lower.includes('nano-banana-3') || lower.includes('nano-banana-2.1');
@@ -53,7 +72,7 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   model: 'gemini-nano-banana-3',
   customModel: '',
   useCustomModel: false,
-  defaultSize: 1000,
+  defaultSize: 1024,
   defaultSeamless: true,
   preferredUnit: 'in',
   language: 'en',

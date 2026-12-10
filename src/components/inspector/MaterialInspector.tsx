@@ -328,10 +328,12 @@ export function MaterialInspector({
     }
   };
 
-  const handleUpscale = async (targetLongEdge: 2048 | 4096) => {
+  const handleUpscale = async (targetLongEdge: 2048 | 3072 | 4096) => {
     setIsIterating(true);
     setIterationError(null);
-    setIterationStatus(t.status.upscaling(targetLongEdge === 4096 ? '4K' : '2K'));
+    const tier: '2K' | '3K' | '4K' =
+      targetLongEdge === 4096 ? '4K' : targetLongEdge === 3072 ? '3K' : '2K';
+    setIterationStatus(t.status.upscaling(tier));
     try {
       await upscaleMaterialVersion({
         material,

@@ -19,6 +19,10 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
       aspectRatio: '1:1',
       imageSize: '2K',
     });
+    expect(selectNanoBananaImageConfig(3072, 3072)).toEqual({
+      aspectRatio: '1:1',
+      imageSize: '4K',
+    });
     expect(selectNanoBananaImageConfig(4096, 4096)).toEqual({
       aspectRatio: '1:1',
       imageSize: '4K',
@@ -96,8 +100,9 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
     expect(recolorPrompt).toContain('#6B7D6E');
   });
 
-  it('computes proportional 2K/4K upscale dimensions and builds layout-preserving upscale prompts', () => {
+  it('computes proportional 2K/3K/4K upscale dimensions and builds layout-preserving upscale prompts', () => {
     expect(computeUpscaledDimensions(1000, 1000, 2048)).toEqual({ width: 2048, height: 2048 });
+    expect(computeUpscaledDimensions(1024, 1024, 3072)).toEqual({ width: 3072, height: 3072 });
     expect(computeUpscaledDimensions(1000, 1000, 4096)).toEqual({ width: 4096, height: 4096 });
     expect(computeUpscaledDimensions(1000, 500, 2048)).toEqual({ width: 2048, height: 1024 });
 

@@ -1,4 +1,8 @@
-import { DEFAULT_STUDIO_SETTINGS, type StudioSettings } from '../types/settings';
+import {
+  DEFAULT_STUDIO_SETTINGS,
+  snapToResolutionTierPx,
+  type StudioSettings,
+} from '../types/settings';
 
 const SETTINGS_STORAGE_KEY = 'surface-studio.settings.v1';
 const NB3_MIGRATION_KEY = 'texture-studio.migrated-nb3';
@@ -33,7 +37,7 @@ export function loadSettings(): StudioSettings {
       language: parsed.language === 'ko' ? 'ko' : 'en',
       defaultSize:
         typeof parsed.defaultSize === 'number' && parsed.defaultSize >= 256 && parsed.defaultSize <= 4096
-          ? parsed.defaultSize
+          ? snapToResolutionTierPx(parsed.defaultSize)
           : DEFAULT_STUDIO_SETTINGS.defaultSize,
     };
   } catch {

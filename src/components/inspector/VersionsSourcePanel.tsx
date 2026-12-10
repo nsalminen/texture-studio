@@ -28,7 +28,7 @@ interface VersionsSourcePanelProps {
   onDeleteVersion: (versionId: string) => void;
   onIterate: (opts: { mode: 'redo' | 'refine'; supplementalRequest: string }) => void;
   onRecolorHex: (targetHex: string) => void;
-  onUpscale: (targetLongEdge: 2048 | 4096) => void;
+  onUpscale: (targetLongEdge: 2048 | 3072 | 4096) => void;
   onContinueInSurfacePicker: () => void;
   onOpenSettings: () => void;
 }
@@ -105,6 +105,7 @@ export function VersionsSourcePanel({
     activeVersion.generationParams.height
   );
   const can2k = curMax < 2048;
+  const can3k = curMax < 3072;
   const can4k = curMax < 4096;
 
   return (
@@ -268,24 +269,36 @@ export function VersionsSourcePanel({
                 </span>
               </div>
               {can4k ? (
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
                     disabled={!hasApiKey || isIterating || !can2k}
                     onClick={() => onUpscale(2048)}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                    title="2048 × 2048 px"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2 py-1.5 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
-                    {t.versions.upscale2kBtn}
+                    <ArrowUpRight className="h-3 w-3 shrink-0" strokeWidth={1.6} />
+                    2K
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!hasApiKey || isIterating || !can3k}
+                    onClick={() => onUpscale(3072)}
+                    title="3072 × 3072 px"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2 py-1.5 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ArrowUpRight className="h-3 w-3 shrink-0" strokeWidth={1.6} />
+                    3K
                   </button>
                   <button
                     type="button"
                     disabled={!hasApiKey || isIterating || !can4k}
                     onClick={() => onUpscale(4096)}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#141414] px-2.5 py-1.5 text-[11.5px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#eaeae7] disabled:text-[#8a8a84]"
+                    title="4096 × 4096 px"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#141414] px-2 py-1.5 text-[11.5px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#eaeae7] disabled:text-[#8a8a84]"
                   >
-                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
-                    {t.versions.upscale4kBtn}
+                    <ArrowUpRight className="h-3 w-3 shrink-0" strokeWidth={1.6} />
+                    4K
                   </button>
                 </div>
               ) : (
