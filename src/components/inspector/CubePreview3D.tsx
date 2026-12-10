@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Box, Circle, Layers, Pause, Play, RotateCcw, Square } from 'lucide-react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { useI18n } from '../../i18n/I18nContext';
 import type { PbrCanvasSet } from './SingleSwatchViewport';
 
@@ -20,6 +21,7 @@ const LIGHTING_PRESETS: Record<
   {
     label: string;
     bg: number;
+    envIntensity: number;
     ambientColor: number;
     ambientIntensity: number;
     keyColor: number;
@@ -33,38 +35,41 @@ const LIGHTING_PRESETS: Record<
   daylight: {
     label: 'Daylight 5500K',
     bg: 0xf7f7f5,
+    envIntensity: 0.65,
     ambientColor: 0xffffff,
-    ambientIntensity: 0.72,
+    ambientIntensity: 0.25,
     keyColor: 0xfffcf8,
-    keyIntensity: 1.45,
+    keyIntensity: 1.35,
     fillColor: 0xeef4ff,
-    fillIntensity: 0.65,
+    fillIntensity: 0.45,
     rimColor: 0xffffff,
-    rimIntensity: 0.4,
+    rimIntensity: 0.35,
   },
   warm: {
     label: 'Warm 3000K',
     bg: 0xf6f3ee,
+    envIntensity: 0.55,
     ambientColor: 0xfff1dc,
-    ambientIntensity: 0.68,
+    ambientIntensity: 0.25,
     keyColor: 0xffd9a8,
-    keyIntensity: 1.55,
+    keyIntensity: 1.45,
     fillColor: 0xfff0dd,
-    fillIntensity: 0.55,
+    fillIntensity: 0.4,
     rimColor: 0xffe4c4,
-    rimIntensity: 0.35,
+    rimIntensity: 0.3,
   },
   overcast: {
     label: 'Neutral Soft',
     bg: 0xf5f5f5,
+    envIntensity: 0.85,
     ambientColor: 0xffffff,
-    ambientIntensity: 1.1,
+    ambientIntensity: 0.45,
     keyColor: 0xffffff,
-    keyIntensity: 0.75,
+    keyIntensity: 0.65,
     fillColor: 0xffffff,
-    fillIntensity: 0.7,
+    fillIntensity: 0.45,
     rimColor: 0xffffff,
-    rimIntensity: 0.25,
+    rimIntensity: 0.2,
   },
 };
 
@@ -83,7 +88,7 @@ export function CubePreview3D({
     Math.max(0.08, Math.min(0.96, initialRoughness))
   );
   const [pbrEnabled, setPbrEnabled] = useState(true);
-  const [normalStrength, setNormalStrength] = useState(0.85);
+  const [normalStrength, setNormalStrength] = useState(0.6);
   const [lighting, setLighting] = useState<LightingPreset>('daylight');
   const [autoRotate, setAutoRotate] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -108,6 +113,8 @@ export function CubePreview3D({
     normalTex: THREE.CanvasTexture | null;
     roughnessTex: THREE.CanvasTexture | null;
     bumpTex: THREE.CanvasTexture | null;
+    displacementTex: THREE.CanvasTexture | null;
+    envRT: THREE.WebGLRenderTarget | null;
     ambient: THREE.AmbientLight;
     keyLight: THREE.DirectionalLight;
     fillLight: THREE.DirectionalLight;
@@ -163,23 +170,32 @@ export function CubePreview3D({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(LIGHTING_PRESETS.daylight.bg);
 
+    // Studio IBL environment (PMREM RoomEnvironment) for physically accurate PBR roughness & reflections
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = LIGHTING_PRESETS.daylight.envIntensity;
+    roomEnv.dispose();
+    pmremGenerator.dispose();
+
     const camera = new THREE.PerspectiveCamera(36, initW / initH, 0.1, 100);
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.72);
+    const ambient = new THREE.AmbientLight(0xffffff, LIGHTING_PRESETS.daylight.ambientIntensity);
     scene.add(ambient);
 
-    const keyLight = new THREE.DirectionalLight(0xfffcf8, 1.45);
+    const keyLight = new THREE.DirectionalLight(0xfffcf8, LIGHTING_PRESETS.daylight.keyIntensity);
     keyLight.position.set(4.5, 6.2, 5.0);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.65);
+    const fillLight = new THREE.DirectionalLight(0xeef4ff, LIGHTING_PRESETS.daylight.fillIntensity);
     fillLight.position.set(-5.0, 2.5, 3.0);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffffff, 0.4);
+    const rimLight = new THREE.DirectionalLight(0xffffff, LIGHTING_PRESETS.daylight.rimIntensity);
     rimLight.position.set(0.5, 4.0, -5.5);
     scene.add(rimLight);
 
@@ -196,13 +212,14 @@ export function CubePreview3D({
     const material = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       roughness: 0.65,
-      metalness: 0.03,
+      metalness: 0.0,
     });
 
     const cubeGeo = new THREE.BoxGeometry(1.75, 1.75, 1.75);
     const mesh = new THREE.Mesh(cubeGeo, material);
     mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    // Convex studio sample never needs self-shadowing (prevents normal-mapped shadow acne)
+    mesh.receiveShadow = false;
     scene.add(mesh);
 
     const orbit = {
@@ -224,6 +241,8 @@ export function CubePreview3D({
       normalTex: null,
       roughnessTex: null,
       bumpTex: null,
+      displacementTex: null,
+      envRT,
       ambient,
       keyLight,
       fillLight,
@@ -316,6 +335,8 @@ export function CubePreview3D({
       sceneRef.current?.normalTex?.dispose();
       sceneRef.current?.roughnessTex?.dispose();
       sceneRef.current?.bumpTex?.dispose();
+      sceneRef.current?.displacementTex?.dispose();
+      sceneRef.current?.envRT?.dispose();
       mesh.geometry.dispose();
       material.dispose();
       shadowPlane.geometry.dispose();
@@ -332,14 +353,20 @@ export function CubePreview3D({
     state.mesh.geometry.dispose();
     if (geometryKind === 'cube') {
       state.mesh.geometry = new THREE.BoxGeometry(1.75, 1.75, 1.75);
+      state.material.side = THREE.FrontSide;
       state.mesh.position.y = 0;
     } else if (geometryKind === 'sphere') {
-      state.mesh.geometry = new THREE.SphereGeometry(1.18, 64, 48);
+      // Subdivided sphere supports real Height vertex displacement without seam tearing
+      state.mesh.geometry = new THREE.SphereGeometry(1.18, 128, 96);
+      state.material.side = THREE.FrontSide;
       state.mesh.position.y = 0;
     } else {
-      state.mesh.geometry = new THREE.BoxGeometry(2.6, 2.0, 0.14);
+      // Subdivided architectural wall plane supports crisp live Height displacement
+      state.mesh.geometry = new THREE.PlaneGeometry(2.55, 1.95, 128, 128);
+      state.material.side = THREE.DoubleSide;
       state.mesh.position.y = 0;
     }
+    state.material.needsUpdate = true;
   }, [geometryKind]);
 
   // Update lighting preset
@@ -348,6 +375,7 @@ export function CubePreview3D({
     if (!state) return;
     const preset = LIGHTING_PRESETS[lighting];
     state.scene.background = new THREE.Color(preset.bg);
+    state.scene.environmentIntensity = preset.envIntensity;
     state.ambient.color.setHex(preset.ambientColor);
     state.ambient.intensity = preset.ambientIntensity;
     state.keyLight.color.setHex(preset.keyColor);
@@ -358,20 +386,25 @@ export function CubePreview3D({
     state.rimLight.intensity = preset.rimIntensity;
   }, [lighting]);
 
-  // Update surface roughness & normal relief strength
+  // Update surface roughness, normal relief & optional vertex displacement strength
   useEffect(() => {
     const state = sceneRef.current;
     if (!state) return;
     // When roughnessMap is active, Three.js multiplies material.roughness * roughnessMap
     const usingRoughnessMap = Boolean(pbrEnabled && pbrCanvases?.roughness);
+    const usingDisplacement = Boolean(
+      pbrEnabled && pbrCanvases?.height && geometryKind !== 'cube'
+    );
     state.material.roughness = usingRoughnessMap ? 1.0 : roughness;
-    state.material.metalness = roughness < 0.22 ? 0.12 : 0.03;
+    state.material.metalness = usingRoughnessMap ? 0.0 : roughness < 0.22 ? 0.12 : 0.02;
     state.material.normalScale.set(normalStrength, normalStrength);
-    state.material.bumpScale = 0.035 * normalStrength;
+    state.material.bumpScale = 0.03 * normalStrength;
+    state.material.displacementScale = usingDisplacement ? 0.055 * normalStrength : 0;
+    state.material.displacementBias = usingDisplacement ? -0.0275 * normalStrength : 0;
     state.material.needsUpdate = true;
-  }, [roughness, normalStrength, pbrEnabled, pbrCanvases?.roughness]);
+  }, [roughness, normalStrength, pbrEnabled, pbrCanvases?.roughness, pbrCanvases?.height, geometryKind]);
 
-  // Bind / refresh live PBR companion maps (Normal, Roughness, Height/Bump) in linear color space
+  // Bind / refresh live PBR companion maps (Normal, Roughness, Height/Displacement) in linear color space
   useEffect(() => {
     const state = sceneRef.current;
     if (!state) return;
@@ -402,19 +435,24 @@ export function CubePreview3D({
       return currentTex;
     };
 
+    const useDisplacement = pbrEnabled && geometryKind !== 'cube' && Boolean(pbrCanvases?.height);
+    const useBumpFallback = pbrEnabled && !pbrCanvases?.normal && !useDisplacement;
+
     state.normalTex = bindLinearMap(state.normalTex, pbrCanvases?.normal, pbrEnabled);
     state.roughnessTex = bindLinearMap(state.roughnessTex, pbrCanvases?.roughness, pbrEnabled);
-    state.bumpTex = bindLinearMap(
-      state.bumpTex,
+    state.bumpTex = bindLinearMap(state.bumpTex, pbrCanvases?.height, useBumpFallback);
+    state.displacementTex = bindLinearMap(
+      state.displacementTex,
       pbrCanvases?.height,
-      pbrEnabled && !pbrCanvases?.normal
+      useDisplacement
     );
 
     state.material.normalMap = state.normalTex;
     state.material.roughnessMap = state.roughnessTex;
     state.material.bumpMap = state.bumpTex;
+    state.material.displacementMap = state.displacementTex;
     state.material.needsUpdate = true;
-  }, [pbrCanvases, pbrEnabled, uvRepeat, pbrTick]);
+  }, [pbrCanvases, pbrEnabled, uvRepeat, pbrTick, geometryKind]);
 
   // Bind / refresh live adjusted canvas texture & UV repeat
   useEffect(() => {
@@ -586,7 +624,7 @@ export function CubePreview3D({
             <input
               type="range"
               min={0}
-              max={1.8}
+              max={1.5}
               step={0.05}
               value={normalStrength}
               onChange={(e) => setNormalStrength(Number(e.target.value))}
