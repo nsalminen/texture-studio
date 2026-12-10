@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, Palette, Pipette, RefreshCw, Trash2, Wand2 } from 'lucide-react';
+import { ArrowUpRight, Copy, Palette, Pipette, RefreshCw, Trash2, Wand2 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { getImageBlob } from '../../lib/db';
@@ -26,6 +26,7 @@ interface VersionsSourcePanelProps {
   onDeleteVersion: (versionId: string) => void;
   onIterate: (opts: { mode: 'redo' | 'refine'; supplementalRequest: string }) => void;
   onRecolorHex: (targetHex: string) => void;
+  onUpscale: (targetLongEdge: 2048 | 4096) => void;
   onContinueInSurfacePicker: () => void;
 }
 
@@ -53,6 +54,7 @@ export function VersionsSourcePanel({
   onDeleteVersion,
   onIterate,
   onRecolorHex,
+  onUpscale,
   onContinueInSurfacePicker,
 }: VersionsSourcePanelProps) {
   const { t, locale } = useI18n();
@@ -267,6 +269,56 @@ export function VersionsSourcePanel({
           </button>
         </div>
       </form>
+
+      {/* 1-Click Hero Resolution Upscale (2K / 4K) */}
+      {(() => {
+        const curMax = Math.max(
+          activeVersion.generationParams.width,
+          activeVersion.generationParams.height
+        );
+        const can2k = curMax < 2048;
+        const can4k = curMax < 4096;
+        return (
+          <div className="space-y-2 rounded-xl border border-[#eaeae7] bg-white p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
+                {t.versions.upscaleTitle}
+              </p>
+              <span className="text-[10.5px] text-[#8a8a84] tabular-nums">
+                {activeVersion.generationParams.width}×{activeVersion.generationParams.height} px
+              </span>
+            </div>
+            <p className="text-[10.5px] leading-snug text-[#5c5c58]">{t.versions.upscaleHint}</p>
+
+            {can4k ? (
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={!hasApiKey || isIterating || !can2k}
+                  onClick={() => onUpscale(2048)}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 text-[11.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                  {t.versions.upscale2kBtn}
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasApiKey || isIterating || !can4k}
+                  onClick={() => onUpscale(4096)}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#141414] px-2.5 py-1.5 text-[11.5px] font-medium text-white transition-colors hover:bg-[#2a2a28] disabled:cursor-not-allowed disabled:bg-[#eaeae7] disabled:text-[#8a8a84]"
+                >
+                  <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                  {t.versions.upscale4kBtn}
+                </button>
+              </div>
+            ) : (
+              <p className="rounded-md bg-[#fafaf9] px-2.5 py-1.5 text-center text-[11px] font-medium text-[#5c5c58]">
+                {t.versions.alreadyMaxRes}
+              </p>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Version History Timeline */}
       <div>

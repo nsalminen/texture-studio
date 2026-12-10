@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseMaterialMetadata } from '../metadataParser';
-import { buildTextureGenerationPrompt, normalizeHexColor } from '../promptBuilder';
+import {
+  buildHeroUpscalePrompt,
+  buildTextureGenerationPrompt,
+  computeUpscaledDimensions,
+  normalizeHexColor,
+} from '../promptBuilder';
 import { quantizeRgbSamplesToHexes, selectNanoBananaImageConfig } from '../textureResampler';
 
 describe('Nano Banana prompt builder, resampler & metadata parser', () => {
@@ -88,6 +93,22 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
     });
     expect(recolorPrompt).toContain('Re-pigment Image 1');
     expect(recolorPrompt).toContain('#6B7D6E');
+  });
+
+  it('computes proportional 2K/4K upscale dimensions and builds layout-preserving upscale prompts', () => {
+    expect(computeUpscaledDimensions(1000, 1000, 2048)).toEqual({ width: 2048, height: 2048 });
+    expect(computeUpscaledDimensions(1000, 1000, 4096)).toEqual({ width: 4096, height: 4096 });
+    expect(computeUpscaledDimensions(1000, 500, 2048)).toEqual({ width: 2048, height: 1024 });
+
+    const prompt = buildHeroUpscalePrompt({
+      targetWidth: 4096,
+      targetHeight: 4096,
+      seamless: true,
+      materialName: 'Honed Travertine',
+    });
+    expect(prompt).toContain('4096×4096');
+    expect(prompt).toContain('PRESERVE EXACT LAYOUT');
+    expect(prompt).toContain('PRESERVE SEAMLESS TILING');
   });
 
   it('switches cleanly to slab prompt when seamless is false and refine mode when iterating', () => {

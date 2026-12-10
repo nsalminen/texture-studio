@@ -287,6 +287,11 @@ export interface Messages {
     recolorTitle: string;
     recolorHint: string;
     recolorBtn: string;
+    upscaleTitle: string;
+    upscaleHint: string;
+    upscale2kBtn: string;
+    upscale4kBtn: string;
+    alreadyMaxRes: string;
     historyTitle: (n: number) => string;
     clickToSwitch: string;
     branchTooltip: (v: number) => string;
@@ -302,6 +307,7 @@ export interface Messages {
     regeneratingVariation: string;
     applyingRefinement: string;
     recoloringHex: (hex: string) => string;
+    upscaling: (tier: '2K' | '4K') => string;
     updatingMetadata: string;
     savingVersion: string;
   };

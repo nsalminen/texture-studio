@@ -172,7 +172,14 @@ export interface GenerationParams {
   targetHex?: string;
 }
 
-export type VersionKind = 'initial' | 'redo' | 'refine' | 'adjust' | 'duplicate' | 'recolor';
+export type VersionKind =
+  | 'initial'
+  | 'redo'
+  | 'refine'
+  | 'adjust'
+  | 'duplicate'
+  | 'recolor'
+  | 'upscale';
 
 export interface SourceImageRecord {
   /** SHA-256 content hash of original image bytes (deduplication key). */

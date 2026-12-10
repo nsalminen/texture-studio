@@ -169,6 +169,46 @@ ${coreQualityRules}
 ${buildMetadataJsonInstructions(locale)}`;
 }
 
+export function computeUpscaledDimensions(
+  currentWidth: number,
+  currentHeight: number,
+  targetLongEdge: 2048 | 4096
+): { width: number; height: number } {
+  const safeW = Math.max(64, currentWidth);
+  const safeH = Math.max(64, currentHeight);
+  const scale = targetLongEdge / Math.max(safeW, safeH);
+  return {
+    width: Math.max(64, Math.round(safeW * scale)),
+    height: Math.max(64, Math.round(safeH * scale)),
+  };
+}
+
+export function buildHeroUpscalePrompt(opts: {
+  targetWidth: number;
+  targetHeight: number;
+  seamless: boolean;
+  materialName: string;
+}): string {
+  const { targetWidth, targetHeight, seamless, materialName } = opts;
+  return `You are a senior architectural visualization (ArchViz) texture specialist performing high-resolution material upscaling for close-up V-Ray and Enscape renders.
+
+REFERENCE INPUT:
+- Image 1: The finalized, approved diffuse/albedo texture map for "${materialName}".
+
+TASK:
+Upscale Image 1 to razor-sharp ${targetWidth}×${targetHeight} px resolution with authentic high-frequency micro-detail (crisp wood fibers and pores, fine mineral crystal structure, woven thread twist, clean tile glaze micro-texture, subtle grout grain).
+
+STRICT PRESERVATION RULES:
+- PRESERVE EXACT LAYOUT: Keep every plank joint, tile grid position, stone vein, knot, pattern repeat, and proportion in the EXACT same location as Image 1. Do NOT invent a new pattern or shift features.
+- PRESERVE EXACT ALBEDO COLOR & FLAT LIGHTING: Keep identical color temperature, brightness, contrast, and completely uniform shadow-free diffuse illumination.
+${
+  seamless
+    ? '- PRESERVE SEAMLESS TILING: Maintain strict edge-to-edge seamless wrapping across top/bottom and left/right borders.'
+    : '- Preserve full-bleed edge-to-edge continuity.'
+}
+- Output ONLY the crisp upscaled diffuse texture map image.`;
+}
+
 export function buildFallbackTaggingPrompt(locale: Locale = 'en'): string {
   const languageNote =
     locale === 'ko'

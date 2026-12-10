@@ -5,7 +5,9 @@ import { createThumbnailBlob, loadImageFromBlob } from './hash';
 import { parseMaterialMetadata } from './metadataParser';
 import {
   buildFallbackTaggingPrompt,
+  buildHeroUpscalePrompt,
   buildTextureGenerationPrompt,
+  computeUpscaledDimensions,
   normalizeHexColor,
 } from './promptBuilder';
 import { buildDualSurfaceCues } from './surfaceCueBuilder';
@@ -560,5 +562,82 @@ export async function recolorMaterialWithHex(
       primaryColor: metadata.primaryColor,
       colorFamily: metadata.colorFamily,
     },
+  });
+}
+
+export interface UpscaleMaterialRequest {
+  material: MaterialRecord;
+  baseVersion: MaterialVersionRecord;
+  targetLongEdge: 2048 | 4096;
+  settings: StudioSettings;
+  hasServerApiKey: boolean;
+  onStatus?: (stage: string) => void;
+}
+
+/**
+ * Upscales an approved texture to 2K (2048px) or 4K (4096px) using Nano Banana 3's
+ * high-resolution synthesis while keeping the exact approved pattern layout intact.
+ */
+export async function upscaleMaterialVersion(
+  req: UpscaleMaterialRequest
+): Promise<{ material: MaterialRecord; version: MaterialVersionRecord }> {
+  const st = getMessages(req.settings.language).status;
+  req.onStatus?.(st.preparingIteration);
+
+  const activeBlobRec = await getImageBlob(req.baseVersion.baseBlobId);
+  if (!activeBlobRec) {
+    throw new Error('Current texture blob missing from browser cache.');
+  }
+
+  const { width: curW, height: curH, seamless } = req.baseVersion.generationParams;
+  const { width: targetW, height: targetH } = computeUpscaledDimensions(
+    curW,
+    curH,
+    req.targetLongEdge
+  );
+  const { aspectRatio, imageSize } = selectNanoBananaImageConfig(targetW, targetH);
+  const losslessInput = await prepareLosslessInputPng(activeBlobRec.blob, 2048);
+
+  const prompt = buildHeroUpscalePrompt({
+    targetWidth: targetW,
+    targetHeight: targetH,
+    seamless,
+    materialName: req.material.name,
+  });
+
+  req.onStatus?.(st.upscaling(req.targetLongEdge === 4096 ? '4K' : '2K'));
+  const raw = await invokeNanoBanana({
+    settings: req.settings,
+    hasServerApiKey: req.hasServerApiKey,
+    prompt,
+    images: [losslessInput],
+    aspectRatio,
+    imageSize,
+    responseModalities: ['IMAGE'],
+    thinkingLevelOverride: 'high',
+  });
+
+  req.onStatus?.(st.resampling(targetW, targetH));
+  const rawBlob = base64ToBlob(raw.imageBase64, raw.mimeType);
+  const exactBlob = await resampleTextureBlob(rawBlob, targetW, targetH);
+
+  const activeModel = getActiveModelId(req.settings);
+  const generationParams: GenerationParams = {
+    width: targetW,
+    height: targetH,
+    seamless,
+    model: activeModel,
+    ...(supportsThinkingConfig(activeModel) ? { thinkingLevel: 'high' } : {}),
+  };
+
+  req.onStatus?.(st.savingVersion);
+  return addMaterialVersion({
+    materialId: req.material.id,
+    parentVersionId: req.baseVersion.id,
+    kind: 'upscale',
+    note: `${targetW}×${targetH} px (${req.targetLongEdge === 4096 ? '4K' : '2K'})`,
+    generationParams,
+    textureBlob: exactBlob,
+    adjustments: { ...req.baseVersion.adjustments },
   });
 }

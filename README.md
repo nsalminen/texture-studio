@@ -5,7 +5,10 @@ A minimal material & diffuse texture studio powered by Google **Nano Banana** (G
 ## Features
 
 - **Surface Sampling from Reference Photos**: Drop, upload, or paste (`⌘V`) any room photo or finish sample, zoom/pan, and click a surface (or drag a pattern region) to synthesize an orthographic diffuse/albedo map.
-- **Physical Albedo De-Lighting & Reflection Removal**: Explicitly instructs Nano Banana to analyze full-room lighting, recover true unlit material tone from sunlit areas, and strip environmental bounce reflections (e.g., wood floor reflections on glazed ceramic tiles).
+- **Physical Albedo De-Lighting & Reflection Removal**: Powered by **Nano Banana 3** (`gemini-nano-banana-3`) with configurable **De-Lighting Reasoning** (`Fast` / `Balanced` / `Deep De-Light`), explicitly analyzing full-room lighting to recover true unlit material tone from sunlit areas and strip environmental bounce reflections.
+- **On-Demand PBR Map Suite (V-Ray / Enscape)**: Once a diffuse tile is approved, synthesize pixel-aligned **Normal** (OpenGL `+Y`), **Roughness**, and **Height / Bump** maps in parallel—previewed live on the Three.js 3D Cube and exportable together as a **PBR Material Pack (`.zip`)**.
+- **Exact HEX Pigment Matching**: Lock or re-pigment materials to an exact paint, stain, or fabric HEX code while preserving natural wood grain, weave depth, and neutral mortar/grout lines.
+- **1-Click Hero Upscaling (`2K` / `4K`)**: Iterate fast at `1000 × 1000 px`, then upscale an approved tile layout to `2048×2048` or `4096×4096` without altering the pattern.
 - **Architectural Output Controls**: Configurable exact pixel resolution (default `1000 × 1000 px`, presets up to `4096 × 4096 px`, or custom dimensions) and seamless edge-to-edge tiling toggle.
 - **Iterative Refinement**: Redo variations or apply supplemental requests (including quick de-lighting & seam-fixing chips) while preserving full version history.
 - **Automatic Semantic Tagging & Render Specs**: Automatically extracts material category, color family, dominant hex palette, finish, pattern, estimated SketchUp physical tile dimensions (`in` / `cm` / `mm`), and V-Ray / Enscape roughness, reflection, and bump guidance.

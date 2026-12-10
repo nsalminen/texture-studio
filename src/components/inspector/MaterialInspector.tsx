@@ -29,7 +29,11 @@ import {
   renderRasterToCanvas,
   type CachedSourceRaster,
 } from '../../lib/imageAdjustments';
-import { iterateMaterialVersion, recolorMaterialWithHex } from '../../lib/nanoBananaClient';
+import {
+  iterateMaterialVersion,
+  recolorMaterialWithHex,
+  upscaleMaterialVersion,
+} from '../../lib/nanoBananaClient';
 import { generatePbrMapsForVersion } from '../../lib/pbrGenerator';
 import {
   DEFAULT_ADJUSTMENTS,
@@ -312,6 +316,30 @@ export function MaterialInspector({
       await refreshVersions();
     } catch (err) {
       setIterationError(err instanceof Error ? err.message : 'HEX recolor failed.');
+      setInspectorTab('versions');
+    } finally {
+      setIsIterating(false);
+      setIterationStatus('');
+    }
+  };
+
+  const handleUpscale = async (targetLongEdge: 2048 | 4096) => {
+    setIsIterating(true);
+    setIterationError(null);
+    setIterationStatus(t.status.upscaling(targetLongEdge === 4096 ? '4K' : '2K'));
+    try {
+      await upscaleMaterialVersion({
+        material,
+        baseVersion: activeVersion,
+        targetLongEdge,
+        settings,
+        hasServerApiKey,
+        onStatus: setIterationStatus,
+      });
+      await onDataMutated();
+      await refreshVersions();
+    } catch (err) {
+      setIterationError(err instanceof Error ? err.message : 'Upscale failed.');
       setInspectorTab('versions');
     } finally {
       setIsIterating(false);
@@ -678,6 +706,7 @@ export function MaterialInspector({
                 onDeleteVersion={handleDeleteVersion}
                 onIterate={(opts) => void handleIterate(opts)}
                 onRecolorHex={(hex) => void handleRecolorHex(hex)}
+                onUpscale={(edge) => void handleUpscale(edge)}
                 onContinueInSurfacePicker={() => onContinueInPicker(material.id)}
               />
             )}
