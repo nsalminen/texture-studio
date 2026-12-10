@@ -36,6 +36,36 @@ export const enMessages: Messages = {
     thinkingMedium: 'Balanced',
     thinkingHigh: 'Maximum',
     thinkingUnsupportedNote: 'Nano Banana 3 & 2.1 only',
+    syncTitle: 'Library Sync',
+    syncDesc:
+      'Sync automatically with a folder on your computer — choose a folder inside Google Drive, iCloud Drive, or Dropbox to stay in sync across devices.',
+    syncConnectBtn: 'Connect Folder',
+    syncChangeFolderBtn: 'Change',
+    syncReconnectBtn: 'Reconnect Folder',
+    syncNowBtn: 'Sync Now',
+    syncDisconnectBtn: 'Disconnect',
+    syncUnsupportedNote:
+      'Requires Chrome, Edge, Arc, or Brave on desktop. Use Backup (.zip) below on this browser.',
+    syncStatusSynced: 'Synced',
+    syncStatusSyncing: 'Syncing…',
+    syncStatusReconnect: 'Reconnect Folder',
+    syncStatusError: 'Sync paused · Retry',
+    syncNeedsPermissionNote:
+      'Click Reconnect Folder to resume automatic syncing after a browser restart.',
+    syncDisconnectSafeNote:
+      'Disconnecting keeps all files in your folder and browser library intact.',
+    syncLastSyncedAt: (time) => `Last synced ${time}`,
+    syncSummaryNotice: (pulled, pushed) => {
+      if (pulled === 0 && pushed === 0) return 'Library is up to date';
+      const parts: string[] = [];
+      if (pulled > 0) parts.push(`${pulled} added`);
+      if (pushed > 0) parts.push(`${pushed} saved to folder`);
+      return `Synced · ${parts.join(', ')}`;
+    },
+    syncErrorNotEmpty:
+      'Please choose an empty folder or an existing Texture Studio Library folder.',
+    syncErrorPermission: 'Folder write access was not granted.',
+    syncErrorGeneric: 'Could not sync with the selected folder.',
     migrationTitle: 'Library Backup & Device Transfer',
     migrationDesc:
       'Export or restore your entire studio library—including materials, version history, PBR maps, and original reference photos.',

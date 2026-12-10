@@ -18,6 +18,7 @@ import {
 } from './lib/db';
 import { exportSelectedMaterialsZip } from './lib/exportTexture';
 import { exportAllLibraryToZip, importLibraryArchiveZip } from './lib/libraryArchive';
+import { useLibrarySync } from './lib/sync/syncManager';
 import { generateNewMaterial, iterateMaterialVersion } from './lib/nanoBananaClient';
 import { fetchServerConfig, loadSettings, saveSettings } from './lib/settings';
 import { importExistingSwatch } from './lib/sourceIngest';
@@ -60,6 +61,8 @@ export function App() {
     setSourceImages(sources);
     setMaterialSummaries(summaries);
   }, []);
+
+  const librarySync = useLibrarySync(refreshData);
 
   useEffect(() => {
     void fetchServerConfig().then((cfg) => setHasServerApiKey(cfg.hasServerApiKey));
@@ -338,6 +341,7 @@ export function App() {
           <LibraryView
             items={materialSummaries}
             preferredUnit={settings.preferredUnit}
+            sync={librarySync}
             onSelectMaterial={handleOpenInspector}
             onDuplicateMaterial={handleDuplicateMaterial}
             onToggleFavorite={handleToggleFavorite}
@@ -356,6 +360,7 @@ export function App() {
           settings={settings}
           hasServerApiKey={hasServerApiKey}
           hasBackupData={materialSummaries.length > 0 || sourceImages.length > 0}
+          sync={librarySync}
           onSave={handleSaveSettings}
           onExportBackup={() => exportAllLibraryToZip()}
           onImportBackup={async (file) => {

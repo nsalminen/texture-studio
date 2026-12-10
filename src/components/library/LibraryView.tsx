@@ -1,8 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckSquare, Download, PlusSquare, Upload, X } from 'lucide-react';
+import {
+  CheckSquare,
+  Download,
+  FolderSync,
+  PlusSquare,
+  RefreshCw,
+  Upload,
+  X,
+} from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import type { Messages } from '../../i18n/types';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
+import type { LibrarySyncController } from '../../lib/sync/syncManager';
 import type { MaterialSummary } from '../../types/material';
 import type { MeasurementUnit } from '../../types/settings';
 import {
@@ -15,6 +24,7 @@ import { MaterialCard } from './MaterialCard';
 interface LibraryViewProps {
   items: MaterialSummary[];
   preferredUnit: MeasurementUnit;
+  sync: LibrarySyncController;
   onSelectMaterial: (materialId: string) => void;
   onDuplicateMaterial: (materialId: string) => void;
   onToggleFavorite: (materialId: string, favorite: boolean) => void;
@@ -54,6 +64,7 @@ function matchesSearch(item: MaterialSummary, query: string, t: Messages): boole
 export function LibraryView({
   items,
   preferredUnit,
+  sync,
   onSelectMaterial,
   onDuplicateMaterial,
   onToggleFavorite,
@@ -178,6 +189,56 @@ export function LibraryView({
     ? items.find((i) => i.material.id === pendingDeleteId) ?? null
     : null;
 
+  const renderSyncPill = () => {
+    const { status, folderName } = sync.state;
+    if (status === 'disconnected') return null;
+
+    const isSyncing = status === 'syncing';
+    const needsPermission = status === 'needs-permission';
+    const isError = status === 'error';
+
+    return (
+      <button
+        type="button"
+        disabled={isSyncing}
+        onClick={() =>
+          void (needsPermission ? sync.reconnectFolder() : sync.syncNow())
+        }
+        title={folderName ?? undefined}
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors disabled:cursor-wait ${
+          needsPermission
+            ? 'border-amber-200 bg-amber-50 text-amber-800 hover:border-amber-400'
+            : isError
+              ? 'border-red-200 bg-red-50 text-red-700 hover:border-red-400'
+              : 'border-[#eaeae7] bg-[#fafaf9] text-[#5c5c58] hover:border-[#141414] hover:text-[#141414]'
+        }`}
+      >
+        {isSyncing ? (
+          <RefreshCw className="h-3 w-3 animate-spin text-[#5c5c58]" strokeWidth={1.7} />
+        ) : needsPermission ? (
+          <FolderSync className="h-3 w-3" strokeWidth={1.7} />
+        ) : (
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              isError ? 'bg-red-500' : 'bg-emerald-500'
+            }`}
+          />
+        )}
+        <span className="max-w-[180px] truncate">
+          {isSyncing
+            ? t.settings.syncStatusSyncing
+            : needsPermission
+              ? t.settings.syncStatusReconnect
+              : isError
+                ? t.settings.syncStatusError
+                : folderName
+                  ? `${t.settings.syncStatusSynced} · ${folderName}`
+                  : t.settings.syncStatusSynced}
+        </span>
+      </button>
+    );
+  };
+
   if (items.length === 0) {
     return (
       <section className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-[#eaeae7] bg-[#fafaf9] p-10 text-center">
@@ -190,6 +251,9 @@ export function LibraryView({
         <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-[#5c5c58]">
           {t.library.emptyBody}
         </p>
+        {sync.state.status !== 'disconnected' && (
+          <div className="mt-3">{renderSyncPill()}</div>
+        )}
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
           <button
             type="button"
@@ -265,11 +329,14 @@ export function LibraryView({
           <p className="text-[10.5px] font-medium tracking-[0.08em] text-[#8a8a84] uppercase">
             {t.library.eyebrow}
           </p>
-          <h1 className="mt-0.5 text-[18px] font-medium tracking-[-0.02em] text-[#141414]">
-            {filtered.length === items.length
-              ? t.library.materialCount(items.length)
-              : t.library.filteredCount(filtered.length, items.length)}
-          </h1>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2.5">
+            <h1 className="text-[18px] font-medium tracking-[-0.02em] text-[#141414]">
+              {filtered.length === items.length
+                ? t.library.materialCount(items.length)
+                : t.library.filteredCount(filtered.length, items.length)}
+            </h1>
+            {renderSyncPill()}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

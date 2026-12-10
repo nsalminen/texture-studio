@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Download, Eye, EyeOff, FolderUp, X } from 'lucide-react';
+import {
+  Check,
+  Download,
+  Eye,
+  EyeOff,
+  FolderSync,
+  FolderUp,
+  RefreshCw,
+  Unlink,
+  X,
+} from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import type { LibraryImportSummary } from '../lib/db';
+import type { LibrarySyncController } from '../lib/sync/syncManager';
+import { SyncError, type SyncErrorCode } from '../lib/sync/syncTypes';
 import {
   NANO_BANANA_MODELS,
   RESOLUTION_TIERS,
@@ -19,6 +31,7 @@ interface SettingsDialogProps {
   settings: StudioSettings;
   hasServerApiKey: boolean;
   hasBackupData: boolean;
+  sync: LibrarySyncController;
   onSave: (next: StudioSettings) => void;
   onExportBackup: () => Promise<{ filename: string; materialCount: number }>;
   onImportBackup: (file: File) => Promise<LibraryImportSummary>;
@@ -30,6 +43,7 @@ export function SettingsDialog({
   settings,
   hasServerApiKey,
   hasBackupData,
+  sync,
   onSave,
   onExportBackup,
   onImportBackup,
@@ -39,6 +53,10 @@ export function SettingsDialog({
   const [showKey, setShowKey] = useState(false);
   const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [isImportingBackup, setIsImportingBackup] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [backupNotice, setBackupNotice] = useState<{
     kind: 'success' | 'error';
     text: string;
@@ -49,6 +67,7 @@ export function SettingsDialog({
     if (open) {
       setDraft(settings);
       setShowKey(false);
+      setSyncNotice(null);
       setBackupNotice(null);
     }
   }, [open, settings]);
@@ -103,6 +122,60 @@ export function SettingsDialog({
       setIsImportingBackup(false);
     }
   };
+
+  const formatSyncError = (code: SyncErrorCode | null): string => {
+    if (code === 'FOLDER_NOT_EMPTY') return t.settings.syncErrorNotEmpty;
+    if (code === 'PERMISSION_DENIED') return t.settings.syncErrorPermission;
+    return t.settings.syncErrorGeneric;
+  };
+
+  const handleConnectFolder = async () => {
+    setSyncNotice(null);
+    sync.clearError();
+    try {
+      const res = await sync.connectFolder();
+      if (res) {
+        setSyncNotice({
+          kind: 'success',
+          text: t.settings.syncSummaryNotice(res.pulledMaterials, res.pushedMaterials),
+        });
+      }
+    } catch (err) {
+      const code: SyncErrorCode = err instanceof SyncError ? err.code : 'IO_ERROR';
+      setSyncNotice({ kind: 'error', text: formatSyncError(code) });
+    }
+  };
+
+  const handleReconnectOrSync = async () => {
+    setSyncNotice(null);
+    sync.clearError();
+    const res =
+      sync.state.status === 'needs-permission'
+        ? await sync.reconnectFolder()
+        : await sync.syncNow();
+    if (res) {
+      setSyncNotice({
+        kind: 'success',
+        text: t.settings.syncSummaryNotice(res.pulledMaterials, res.pushedMaterials),
+      });
+    }
+  };
+
+  const handleDisconnectFolder = async () => {
+    setSyncNotice(null);
+    await sync.disconnectFolder();
+  };
+
+  const formattedLastSynced =
+    sync.state.lastSyncedAt !== null
+      ? new Intl.DateTimeFormat(settings.language === 'ko' ? 'ko-KR' : 'en-US', {
+          hour: 'numeric',
+          minute: '2-digit',
+        }).format(new Date(sync.state.lastSyncedAt))
+      : null;
+
+  const isSyncConnected = sync.state.status !== 'disconnected';
+  const isSyncing = sync.state.status === 'syncing';
 
   return (
     <div
@@ -354,6 +427,145 @@ export function SettingsDialog({
                 ))}
               </div>
             </div>
+          </div>
+
+          {/* Local Folder Library Sync (works with Google Drive Desktop, iCloud, Dropbox, NAS) */}
+          <div className="border-t border-[#eaeae7] pt-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11.5px] font-medium text-[#141414]">{t.settings.syncTitle}</p>
+              {isSyncConnected && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                    sync.state.status === 'synced'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : sync.state.status === 'needs-permission'
+                        ? 'bg-amber-50 text-amber-800'
+                        : sync.state.status === 'error'
+                          ? 'bg-red-50 text-red-700'
+                          : 'bg-[#f4f4f2] text-[#5c5c58]'
+                  }`}
+                >
+                  {isSyncing ? (
+                    <RefreshCw className="h-2.5 w-2.5 animate-spin" strokeWidth={1.8} />
+                  ) : (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        sync.state.status === 'synced'
+                          ? 'bg-emerald-500'
+                          : sync.state.status === 'needs-permission'
+                            ? 'bg-amber-500'
+                            : 'bg-red-500'
+                      }`}
+                    />
+                  )}
+                  {sync.state.status === 'synced'
+                    ? t.settings.syncStatusSynced
+                    : sync.state.status === 'syncing'
+                      ? t.settings.syncStatusSyncing
+                      : sync.state.status === 'needs-permission'
+                        ? t.settings.syncStatusReconnect
+                        : t.settings.syncStatusError}
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-[#8a8a84]">
+              {t.settings.syncDesc}
+            </p>
+
+            {!isSyncConnected ? (
+              <div className="mt-2.5">
+                <button
+                  type="button"
+                  disabled={!sync.state.supported}
+                  onClick={() => void handleConnectFolder()}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-3 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-white disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <FolderSync className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
+                  {t.settings.syncConnectBtn}
+                </button>
+                {!sync.state.supported && (
+                  <p className="mt-1.5 text-[11px] text-[#8a8a84]">
+                    {t.settings.syncUnsupportedNote}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="mt-2.5 rounded-lg border border-[#eaeae7] bg-[#fafaf9] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <FolderSync className="h-3.5 w-3.5 shrink-0 text-[#5c5c58]" strokeWidth={1.6} />
+                    <span className="truncate text-[12.5px] font-medium text-[#141414]">
+                      {sync.state.folderName}
+                    </span>
+                  </div>
+                  {formattedLastSynced && (
+                    <span className="shrink-0 text-[10.5px] text-[#8a8a84] tabular-nums">
+                      {t.settings.syncLastSyncedAt(formattedLastSynced)}
+                    </span>
+                  )}
+                </div>
+
+                {sync.state.status === 'needs-permission' && (
+                  <p className="mt-1.5 text-[11px] text-amber-800">
+                    {t.settings.syncNeedsPermissionNote}
+                  </p>
+                )}
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isSyncing}
+                    onClick={() => void handleReconnectOrSync()}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11.5px] font-medium transition-colors disabled:opacity-50 ${
+                      sync.state.status === 'needs-permission'
+                        ? 'bg-[#141414] text-white hover:bg-[#2a2a28]'
+                        : 'border border-[#e6e6e3] bg-white text-[#141414] hover:border-[#141414]'
+                    }`}
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${isSyncing ? 'animate-spin' : ''}`}
+                      strokeWidth={1.6}
+                    />
+                    {sync.state.status === 'needs-permission'
+                      ? t.settings.syncReconnectBtn
+                      : t.settings.syncNowBtn}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSyncing}
+                    onClick={() => void handleConnectFolder()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#e6e6e3] bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414] disabled:opacity-50"
+                  >
+                    {t.settings.syncChangeFolderBtn}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSyncing}
+                    onClick={() => void handleDisconnectFolder()}
+                    className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11.5px] font-medium text-[#8a8a84] transition-colors hover:bg-white hover:text-[#141414] disabled:opacity-50"
+                  >
+                    <Unlink className="h-3 w-3" strokeWidth={1.6} />
+                    {t.settings.syncDisconnectBtn}
+                  </button>
+                </div>
+                <p className="mt-2 text-[10.5px] text-[#8a8a84]">
+                  {t.settings.syncDisconnectSafeNote}
+                </p>
+              </div>
+            )}
+
+            {(syncNotice || sync.state.errorCode) && (
+              <p
+                role="status"
+                className={`mt-2 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium ${
+                  syncNotice?.kind === 'error' || (!syncNotice && sync.state.errorCode)
+                    ? 'border-red-200 bg-red-50 text-red-700'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                }`}
+              >
+                {syncNotice ? syncNotice.text : formatSyncError(sync.state.errorCode)}
+              </p>
+            )}
           </div>
 
           {/* Full Library Backup & Device Transfer */}

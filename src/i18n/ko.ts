@@ -35,6 +35,34 @@ export const koMessages: Messages = {
     thinkingMedium: '균형',
     thinkingHigh: '최대 정밀',
     thinkingUnsupportedNote: 'Nano Banana 3 · 2.1 전용',
+    syncTitle: '라이브러리 동기화',
+    syncDesc:
+      '로컬 폴더와 라이브러리를 자동 동기화합니다. Google Drive, iCloud Drive 또는 Dropbox 안의 폴더를 선택하면 여러 기기에서 자동으로 동기화됩니다.',
+    syncConnectBtn: '폴더 연결',
+    syncChangeFolderBtn: '폴더 변경',
+    syncReconnectBtn: '폴더 다시 연결',
+    syncNowBtn: '지금 동기화',
+    syncDisconnectBtn: '연결 해제',
+    syncUnsupportedNote:
+      '데스크톱 Chrome, Edge, Arc, Brave에서 지원됩니다. 이 브라우저에서는 아래 백업(.zip)을 사용해 주세요.',
+    syncStatusSynced: '동기화됨',
+    syncStatusSyncing: '동기화 중…',
+    syncStatusReconnect: '폴더 다시 연결',
+    syncStatusError: '동기화 일시 중지 · 재시도',
+    syncNeedsPermissionNote:
+      '브라우저를 다시 열었습니다. 자동 동기화를 이어가려면 폴더 다시 연결을 클릭하세요.',
+    syncDisconnectSafeNote: '연결을 해제해도 폴더와 브라우저의 파일은 그대로 유지됩니다.',
+    syncLastSyncedAt: (time) => `마지막 동기화 ${time}`,
+    syncSummaryNotice: (pulled, pushed) => {
+      if (pulled === 0 && pushed === 0) return '라이브러리가 최신 상태입니다';
+      const parts: string[] = [];
+      if (pulled > 0) parts.push(`${pulled}개 불러옴`);
+      if (pushed > 0) parts.push(`${pushed}개 폴더에 저장`);
+      return `동기화 완료 · ${parts.join(', ')}`;
+    },
+    syncErrorNotEmpty: '빈 폴더 또는 기존 Texture Studio 라이브러리 폴더를 선택해 주세요.',
+    syncErrorPermission: '폴더 쓰기 권한이 허용되지 않았습니다.',
+    syncErrorGeneric: '선택한 폴더와 동기화하지 못했습니다.',
     migrationTitle: '라이브러리 백업 · 기기 이전',
     migrationDesc:
       '모든 재질, 버전 기록, PBR 맵 및 원본 레퍼런스 사진을 하나의 백업 파일로 내보내거나 다른 기기에서 복원합니다.',
