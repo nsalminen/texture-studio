@@ -20,6 +20,16 @@ export function revokeBlobUrl(key: string): void {
   }
 }
 
+export function revokeImageBlobUrls(blobId: string): void {
+  revokeBlobUrl(`blob-full-${blobId}`);
+  revokeBlobUrl(`blob-thumb-${blobId}`);
+}
+
+export function revokeSourceImageUrls(sourceId: string): void {
+  revokeBlobUrl(`src-full-${sourceId}`);
+  revokeBlobUrl(`src-thumb-${sourceId}`);
+}
+
 export function revokeBlobUrlsByPrefix(prefix: string): void {
   for (const [key, url] of urlCache.entries()) {
     if (key.startsWith(prefix)) {

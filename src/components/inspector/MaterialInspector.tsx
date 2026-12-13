@@ -14,6 +14,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
+import { revokeImageBlobUrls } from '../../lib/blobUrlManager';
 import {
   addMaterialVersion,
   deleteVersion,
@@ -401,7 +402,10 @@ export function MaterialInspector({
   };
 
   const handleDeleteVersion = async (versionId: string) => {
-    await deleteVersion(versionId);
+    const { deletedBlobId } = await deleteVersion(versionId);
+    if (deletedBlobId) {
+      revokeImageBlobUrls(deletedBlobId);
+    }
     await onDataMutated();
     await refreshVersions();
   };
@@ -524,6 +528,7 @@ export function MaterialInspector({
         seamless: activeVersion.generationParams.seamless,
         supplementalRequest:
           'Flatten all low-frequency lighting, exposure ramps, and shadow gradients across all four quadrants so the entire tile has uniform neutral overcast diffuse albedo luminance without changing pattern geometry.',
+        inheritPbrMaps: true,
         settings,
         hasServerApiKey,
         onStatus: setIterationStatus,
@@ -562,6 +567,9 @@ export function MaterialInspector({
       await refreshVersions();
     } catch (err) {
       setPbrError(err instanceof Error ? err.message : 'Failed to generate PBR maps.');
+      // Refresh library/version even on partial failure so any succeeded maps appear immediately
+      await onDataMutated();
+      await refreshVersions();
     } finally {
       setIsGeneratingPbr(false);
     }

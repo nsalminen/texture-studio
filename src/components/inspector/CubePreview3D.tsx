@@ -129,6 +129,8 @@ export function CubePreview3D({
   const [lighting, setLighting] = useState<LightingPreset>('daylight');
   const [autoRotate, setAutoRotate] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [contextLost, setContextLost] = useState(false);
+  const [contextEpoch, setContextEpoch] = useState(0);
 
   const hasNormalMap = Boolean(pbrCanvases?.normal);
   const hasHeightMap = Boolean(pbrCanvases?.height);
@@ -335,10 +337,22 @@ export function CubePreview3D({
       autoRotate: false,
     };
 
-    // Pointer orbit interaction
+    // Pointer orbit interaction & WebGL sleep/wake context-loss recovery
     let dragging = false;
     let lastX = 0;
     let lastY = 0;
+    let isContextLost = false;
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      isContextLost = true;
+      setContextLost(true);
+    };
+    const onContextRestored = () => {
+      isContextLost = false;
+      setContextLost(false);
+      setContextEpoch((n) => n + 1);
+    };
 
     const onPointerDown = (e: PointerEvent) => {
       dragging = true;
@@ -367,6 +381,8 @@ export function CubePreview3D({
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
 
     let resizeRaf = 0;
     const resizeObserver = new ResizeObserver(() => {
@@ -384,6 +400,7 @@ export function CubePreview3D({
     let rafId = 0;
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      if (isContextLost) return;
       const state = sceneRef.current;
       if (!state) return;
 
@@ -413,6 +430,8 @@ export function CubePreview3D({
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('wheel', onWheel);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       sceneRef.current?.texture?.dispose();
       sceneRef.current?.normalTex?.dispose();
       sceneRef.current?.roughnessTex?.dispose();
@@ -429,7 +448,7 @@ export function CubePreview3D({
       renderer.dispose();
       sceneRef.current = null;
     };
-  }, []);
+  }, [contextEpoch]);
 
   // Update geometry and smoothly frame the camera when switching Cube / Wall / Floor / Sphere
   useEffect(() => {
@@ -466,7 +485,7 @@ export function CubePreview3D({
     state.orbit.targetTheta = view.theta;
     state.orbit.targetPhi = view.phi;
     state.orbit.targetRadius = view.radius;
-  }, [geometryKind]);
+  }, [geometryKind, contextEpoch]);
 
   // Update lighting preset (including raking key-light position for Grazing)
   useEffect(() => {
@@ -484,7 +503,7 @@ export function CubePreview3D({
     state.fillLight.intensity = preset.fillIntensity;
     state.rimLight.color.setHex(preset.rimColor);
     state.rimLight.intensity = preset.rimIntensity;
-  }, [lighting]);
+  }, [lighting, contextEpoch]);
 
   // Update physical surface parameters, relief strength, AO intensity & face culling
   useEffect(() => {
@@ -540,6 +559,7 @@ export function CubePreview3D({
     activeRelief,
     repeatX,
     repeatY,
+    contextEpoch,
   ]);
 
   // Bind / refresh live PBR companion maps in linear color space (explicit channel 0 for AO)
@@ -620,6 +640,7 @@ export function CubePreview3D({
     repeatY,
     pbrTick,
     geometryKind,
+    contextEpoch,
   ]);
 
   // Bind / refresh live adjusted diffuse canvas texture & physical aspect UV repeat
@@ -641,7 +662,7 @@ export function CubePreview3D({
 
     state.texture.repeat.set(repeatX, repeatY);
     state.texture.needsUpdate = true;
-  }, [adjustedCanvas, repeatX, repeatY, renderTick]);
+  }, [adjustedCanvas, repeatX, repeatY, renderTick, contextEpoch]);
 
   const handleResetOrbit = () => {
     const state = sceneRef.current;
@@ -669,6 +690,15 @@ export function CubePreview3D({
         className="relative min-h-0 flex-1 cursor-grab overflow-hidden active:cursor-grabbing"
         title={t.inspector.orbitHint}
       />
+
+      {contextLost && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[#f7f7f5]/85 backdrop-blur-[2px]">
+          <div className="flex items-center gap-2 rounded-full border border-[#eaeae7] bg-white px-3.5 py-1.5 text-[12px] font-medium text-[#5c5c58] shadow-xs">
+            <span className="h-3 w-3 animate-spin rounded-full border-2 border-[#d4d4d0] border-t-[#141414]" />
+            <span>{t.inspector.preparingSwatch}</span>
+          </div>
+        </div>
+      )}
 
       {/* Top-Left Subtle Hint */}
       <div className="pointer-events-none absolute top-3 left-3.5 rounded-full border border-[#eaeae7] bg-white/85 px-2.5 py-1 text-[11px] text-[#5c5c58] backdrop-blur-xs">

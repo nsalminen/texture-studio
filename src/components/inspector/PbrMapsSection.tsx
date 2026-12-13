@@ -61,6 +61,19 @@ export function PbrMapsSection({
     });
   }, [versionId, pbrMapOrigins?.normal, pbrMapOrigins?.roughness, pbrMapOrigins?.height]);
 
+  // After a partial failure, uncheck channels that already succeeded so 1 click retries only failed maps
+  useEffect(() => {
+    if (isGenerating || !errorMessage) return;
+    const hasError = Object.values(mapStatuses).some((s) => s === 'error');
+    const hasDone = Object.values(mapStatuses).some((s) => s === 'done');
+    if (!hasError || !hasDone) return;
+    setSelected((prev) => ({
+      normal: mapStatuses.normal === 'done' ? false : prev.normal,
+      roughness: mapStatuses.roughness === 'done' ? false : prev.roughness,
+      height: mapStatuses.height === 'done' ? false : prev.height,
+    }));
+  }, [isGenerating, errorMessage, mapStatuses]);
+
   const diffuseTier = selectNanoBananaImageConfig(diffuseWidth, diffuseHeight).imageSize;
   const showResolutionSwitch = diffuseTier !== '1K';
 

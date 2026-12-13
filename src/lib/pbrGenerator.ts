@@ -110,8 +110,9 @@ export async function generatePbrMapsForVersion(
 
   const bumpStrength = req.material.metadata.renderHints.bumpStrength;
   const results: Partial<Record<AiPbrMapType, { blob: Blob; width: number; height: number }>> = {};
+  const failures: Array<{ mapType: AiPbrMapType; message: string }> = [];
 
-  await Promise.all(
+  await Promise.allSettled(
     req.mapTypes.map(async (mapType) => {
       req.onMapStatus?.(mapType, 'generating');
       try {
@@ -172,10 +173,32 @@ export async function generatePbrMapsForVersion(
         req.onMapStatus?.(mapType, 'done');
       } catch (err) {
         req.onMapStatus?.(mapType, 'error');
-        throw err;
+        failures.push({
+          mapType,
+          message: err instanceof Error ? err.message : 'Generation failed.',
+        });
       }
     })
   );
 
-  return attachPbrMapsToVersion(req.version.id, results, 'ai');
+  const succeededTypes = Object.keys(results) as AiPbrMapType[];
+  let updatedVersion: MaterialVersionRecord | null = null;
+  if (succeededTypes.length > 0) {
+    updatedVersion = await attachPbrMapsToVersion(req.version.id, results, 'ai');
+  }
+
+  if (failures.length > 0) {
+    const labelOf = (t: AiPbrMapType) =>
+      t === 'normal' ? 'Normal' : t === 'roughness' ? 'Roughness' : 'Height';
+    const failedLabel = failures.map((f) => labelOf(f.mapType)).join(', ');
+    if (succeededTypes.length > 0) {
+      const savedLabel = succeededTypes.map(labelOf).join(', ');
+      throw new Error(
+        `Saved ${savedLabel}, but ${failedLabel} failed (${failures[0].message}). Retry just the failed map.`
+      );
+    }
+    throw new Error(failures[0].message);
+  }
+
+  return updatedVersion ?? req.version;
 }

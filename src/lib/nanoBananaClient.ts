@@ -429,6 +429,8 @@ export interface IterateMaterialRequest {
   height: number;
   seamless: boolean;
   supplementalRequest?: string;
+  /** Carry forward aligned PBR maps when refinement preserves exact 1:1 geometry (e.g. Flatten Lighting). */
+  inheritPbrMaps?: boolean;
   settings: StudioSettings;
   hasServerApiKey: boolean;
   onStatus?: (stage: string) => void;
@@ -522,6 +524,12 @@ export async function iterateMaterialVersion(
     note,
     generationParams,
     textureBlob: exactBlob,
+    ...(req.inheritPbrMaps && req.baseVersion.pbrMaps
+      ? { pbrMaps: { ...req.baseVersion.pbrMaps } }
+      : {}),
+    ...(req.inheritPbrMaps && req.baseVersion.pbrMapOrigins
+      ? { pbrMapOrigins: { ...req.baseVersion.pbrMapOrigins } }
+      : {}),
     ...(dominantHexes.length > 0 ? { metadataPatch: { dominantHexes } } : {}),
   });
 }

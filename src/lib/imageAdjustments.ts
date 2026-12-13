@@ -46,7 +46,7 @@ function buildHueMatrix(degrees: number): [
 
 /**
  * Deterministic pixel-level adjustment processor ensuring identical output across
- * 2D Swatch, Tile Check, Three.js 3D Cube, and exported PNG / JPG / SketchUp .skm files.
+ * 2D Swatch, Tile Check, Three.js 3D Preview, and exported PNG / JPG / Material Pack (.zip) files.
  */
 export function applyAdjustmentsToRgba(
   src: Uint8ClampedArray,

@@ -15,6 +15,8 @@ import {
   type PbrMapRefs,
   type PbrMapType,
   type PhysicalScale,
+  type ReliefSource,
+  type RenderHints,
   type SurfaceFinish,
 } from '../types/material';
 
@@ -30,7 +32,7 @@ export class PbrZipImportError extends Error {
   }
 }
 
-export type MatchedZipChannel = 'diffuse' | PbrMapType;
+export type MatchedZipChannel = 'diffuse' | PbrMapType | 'arm';
 
 export interface ClassifiedZipFile {
   channel: MatchedZipChannel;
@@ -53,6 +55,8 @@ export interface ParsedPbrZipGroup {
       }
     >
   >;
+  /** Optional packed multi-channel ARM/ORM texture (R=AO, G=Roughness, B=Metalness). */
+  armPath?: string;
   renderSetupTxt?: string;
 }
 
@@ -64,6 +68,8 @@ export interface ImportedPbrMaterialResult {
 
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|avif)$/i;
 const PREVIEW_TOKEN_RE = /^(preview|render|thumb|thumbnail|sphere|ball|icon|contact|sheet)$/i;
+const GENERIC_SUBFOLDER_RE =
+  /^(textures?|maps?|images?|pbr|assets?|materials?|maps_?\d+k|\d+k|jpg|jpeg|png|webp|tif|tiff|exr)$/i;
 
 function extToMime(filename: string): string {
   const lower = filename.toLowerCase();
@@ -114,8 +120,15 @@ export function classifyPbrFilename(filename: string): ClassifiedZipFile | null 
   // Skip obvious preview renders (e.g. `preview.jpg`, `Fabric087_preview.png`)
   if (tokens.some((t) => PREVIEW_TOKEN_RE.test(t))) return null;
 
-  // Skip packed multi-channel ARM/ORM textures (R=AO, G=Roughness, B=Metalness) unless standalone
+  // Check packed ARM/ORM multi-channel textures (R=AO, G=Roughness, B=Metalness)
   const joined = tokens.join('_');
+  if (
+    /(^|_)(ao_rough_metal|occlusion_roughness_metallic|occlusionroughnessmetallic)($|_)/.test(
+      joined
+    )
+  ) {
+    return { channel: 'arm', priority: 2 };
+  }
 
   // Check compound tokens first (e.g. normal_gl, nor_gl, base_color, ambient_occlusion)
   if (
@@ -174,6 +187,9 @@ export function classifyPbrFilename(filename: string): ClassifiedZipFile | null 
     }
     if (tok === 'opacity' || tok === 'alpha' || tok === 'mask' || tok === 'transparency' || tok === 'trans') {
       return { channel: 'opacity', priority: 2 };
+    }
+    if ((tok === 'arm' || tok === 'orm') && (i > 0 || tokens.length === 1)) {
+      return { channel: 'arm', priority: 1 };
     }
   }
 
@@ -246,6 +262,64 @@ export function parsePhysicalScaleFromRenderSetup(txt?: string): PhysicalScale |
     return { widthCm, heightCm };
   }
   return null;
+}
+
+/**
+ * Restores tuned surface settings (`Roughness`, `Metallic`, `IOR`, `Clearcoat`, `Relief`)
+ * written into `render-setup.txt` by Texture Studio exports so `.zip` packs round-trip losslessly.
+ */
+export function parseSurfaceSettingsFromRenderSetup(
+  txt?: string
+): Partial<RenderHints> | null {
+  if (!txt) return null;
+  const lineMatch = /^Surface Settings:\s*(.+)$/im.exec(txt);
+  if (!lineMatch) return null;
+  const line = lineMatch[1];
+
+  const patch: Partial<RenderHints> = {};
+  const roughMatch = /Roughness:\s*([\d.]+)/i.exec(line);
+  if (roughMatch) {
+    const v = Number(roughMatch[1]);
+    if (Number.isFinite(v)) patch.roughness = Math.max(0.05, Math.min(1, v));
+  }
+  const metalMatch = /Metallic:\s*([\d.]+)%/i.exec(line);
+  if (metalMatch) {
+    const v = Number(metalMatch[1]) / 100;
+    if (Number.isFinite(v)) patch.metalness = Math.max(0, Math.min(1, Number(v.toFixed(2))));
+  }
+  const iorMatch = /IOR:\s*([\d.]+)/i.exec(line);
+  if (iorMatch) {
+    const v = Number(iorMatch[1]);
+    if (Number.isFinite(v)) patch.ior = Math.max(1.1, Math.min(2.0, Number(v.toFixed(2))));
+  }
+  const coatMatch = /Clearcoat:\s*([\d.]+)%/i.exec(line);
+  if (coatMatch) {
+    const v = Number(coatMatch[1]) / 100;
+    if (Number.isFinite(v)) patch.clearcoat = Math.max(0, Math.min(1, Number(v.toFixed(2))));
+  }
+  const reliefMatch = /Relief:\s*([\d.]+)(?:\s*\((normal|height|both)\))?/i.exec(line);
+  if (reliefMatch) {
+    const v = Number(reliefMatch[1]);
+    if (Number.isFinite(v)) patch.reliefAmount = Math.max(0, Math.min(1.5, Number(v.toFixed(2))));
+    const src = reliefMatch[2]?.toLowerCase();
+    if (src === 'normal' || src === 'height' || src === 'both') {
+      patch.reliefSource = src as ReliefSource;
+    }
+  }
+
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+function resolveGroupTitle(folderKey: string, zipFilename: string): string {
+  if (folderKey) {
+    const segments = folderKey.split('/').filter(Boolean);
+    for (let i = segments.length - 1; i >= 0; i--) {
+      if (!GENERIC_SUBFOLDER_RE.test(segments[i])) {
+        return cleanMaterialPackTitle(segments[i]);
+      }
+    }
+  }
+  return cleanMaterialPackTitle(zipFilename);
 }
 
 /**
@@ -349,8 +423,8 @@ export function parsePbrZipEntries(
       }
     }
 
-    const folderLeaf = folderKey ? folderKey.split('/').pop() ?? folderKey : '';
-    const displayName = cleanMaterialPackTitle(folderLeaf || zipFilename);
+    const armMatch = bestByChannel.get('arm');
+    const displayName = resolveGroupTitle(folderKey, zipFilename);
     const renderSetupTxt = renderSetupPath ? strFromU8(entries[renderSetupPath]) : undefined;
 
     groups.push({
@@ -358,6 +432,7 @@ export function parsePbrZipEntries(
       folderKey,
       diffusePath: diffuse.path,
       maps,
+      ...(armMatch ? { armPath: armMatch.path } : {}),
       renderSetupTxt,
     });
   }
@@ -494,7 +569,108 @@ async function measureMeanRoughness(blob: Blob): Promise<number | null> {
   }
 }
 
-function inferFinish(category: MaterialCategory, roughness: number): SurfaceFinish {
+/**
+ * Splits a packed ARM/ORM RGBA buffer (R = Ambient Occlusion, G = Roughness, B = Metalness)
+ * into standalone monochrome RGBA buffers. Omits `metalness` when the blue channel is near-zero
+ * across the entire texture so dielectric materials retain a live Metallic slider.
+ */
+export function unpackArmRgba(src: Uint8ClampedArray): {
+  ao: Uint8ClampedArray;
+  roughness: Uint8ClampedArray;
+  metalness: Uint8ClampedArray | null;
+} {
+  const len = src.length;
+  const ao = new Uint8ClampedArray(len);
+  const roughness = new Uint8ClampedArray(len);
+  let maxB = 0;
+
+  for (let i = 0; i < len; i += 4) {
+    const r = src[i];
+    const g = src[i + 1];
+    const b = src[i + 2];
+    if (b > maxB) maxB = b;
+
+    ao[i] = r;
+    ao[i + 1] = r;
+    ao[i + 2] = r;
+    ao[i + 3] = 255;
+
+    roughness[i] = g;
+    roughness[i + 1] = g;
+    roughness[i + 2] = g;
+    roughness[i + 3] = 255;
+  }
+
+  let metalness: Uint8ClampedArray | null = null;
+  if (maxB > 8) {
+    metalness = new Uint8ClampedArray(len);
+    for (let i = 0; i < len; i += 4) {
+      const b = src[i + 2];
+      metalness[i] = b;
+      metalness[i + 1] = b;
+      metalness[i + 2] = b;
+      metalness[i + 3] = 255;
+    }
+  }
+
+  return { ao, roughness, metalness };
+}
+
+async function encodeGrayRgbaToPngBlob(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number
+): Promise<Blob | null> {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const imgData = ctx.createImageData(width, height);
+  imgData.data.set(rgba);
+  ctx.putImageData(imgData, 0, 0);
+  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+}
+
+async function unpackArmBlobInBrowser(blob: Blob): Promise<{
+  width: number;
+  height: number;
+  aoBlob: Blob | null;
+  roughnessBlob: Blob | null;
+  metalnessBlob: Blob | null;
+} | null> {
+  if (
+    typeof document === 'undefined' ||
+    (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))
+  ) {
+    return null;
+  }
+
+  try {
+    const img = await loadImageFromBlob(blob);
+    const width = img.naturalWidth;
+    const height = img.naturalHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, width, height);
+    const unpacked = unpackArmRgba(data);
+
+    const [aoBlob, roughnessBlob, metalnessBlob] = await Promise.all([
+      encodeGrayRgbaToPngBlob(unpacked.ao, width, height),
+      encodeGrayRgbaToPngBlob(unpacked.roughness, width, height),
+      unpacked.metalness ? encodeGrayRgbaToPngBlob(unpacked.metalness, width, height) : null,
+    ]);
+    return { width, height, aoBlob, roughnessBlob, metalnessBlob };
+  } catch {
+    return null;
+  }
+}
+
+export function inferFinish(category: MaterialCategory, roughness: number): SurfaceFinish {
   if (category === 'Fabric & Textile' || category === 'Carpet & Rug') return 'Woven';
   if (category === 'Metal') return roughness < 0.25 ? 'Polished' : 'Brushed';
   if (roughness < 0.22) return 'Polished';
@@ -583,12 +759,59 @@ export async function importPbrZipPack(file: File | Blob, filenameOverride?: str
       importedMapTypes.push(key);
     }
 
+    // Unpack Poly Haven / Blender packed ARM/ORM maps into any missing AO, Roughness, or Metalness slot
+    if (
+      group.armPath &&
+      (!pbrMaps.aoBlobId || !pbrMaps.roughnessBlobId || !pbrMaps.metalnessBlobId)
+    ) {
+      const armBytes = entries[group.armPath];
+      if (armBytes && armBytes.byteLength > 0) {
+        const armBlob = bytesToBlob(armBytes, extToMime(group.armPath));
+        const unpacked = await unpackArmBlobInBrowser(armBlob);
+        if (unpacked) {
+          if (!pbrMaps.aoBlobId && unpacked.aoBlob) {
+            const { record } = await putImageBlob({
+              blob: unpacked.aoBlob,
+              width: unpacked.width,
+              height: unpacked.height,
+            });
+            pbrMaps.aoBlobId = record.id;
+            pbrMapOrigins.ao = 'imported';
+            importedMapTypes.push('ao');
+          }
+          if (!pbrMaps.roughnessBlobId && unpacked.roughnessBlob) {
+            const { record } = await putImageBlob({
+              blob: unpacked.roughnessBlob,
+              width: unpacked.width,
+              height: unpacked.height,
+            });
+            pbrMaps.roughnessBlobId = record.id;
+            pbrMapOrigins.roughness = 'imported';
+            importedMapTypes.push('roughness');
+            roughnessBlobForStats = unpacked.roughnessBlob;
+          }
+          if (!pbrMaps.metalnessBlobId && unpacked.metalnessBlob) {
+            const { record } = await putImageBlob({
+              blob: unpacked.metalnessBlob,
+              width: unpacked.width,
+              height: unpacked.height,
+            });
+            pbrMaps.metalnessBlobId = record.id;
+            pbrMapOrigins.metalness = 'imported';
+            importedMapTypes.push('metalness');
+          }
+        }
+      }
+    }
+
     const dominantHexes = await extractDominantHexesFromBlob(diffuseBlob, 5);
     const category = inferCategoryFromName(group.name);
+    const parsedSurface = parseSurfaceSettingsFromRenderSetup(group.renderSetupTxt);
     const measuredRoughness = roughnessBlobForStats
       ? await measureMeanRoughness(roughnessBlobForStats)
       : null;
-    const roughness = measuredRoughness ?? (category === 'Metal' ? 0.32 : 0.68);
+    const roughness =
+      parsedSurface?.roughness ?? measuredRoughness ?? (category === 'Metal' ? 0.32 : 0.68);
     const finish = inferFinish(category, roughness);
     const colorFamily =
       dominantHexes.length > 0
@@ -623,6 +846,13 @@ export async function importPbrZipPack(file: File | Blob, filenameOverride?: str
         roughness,
         reflectivity: roughness < 0.3 ? 'High' : roughness < 0.6 ? 'Medium' : 'Low',
         bumpStrength: pbrMaps.normalBlobId || pbrMaps.heightBlobId ? 'Moderate' : 'Subtle',
+        ...(parsedSurface?.metalness !== undefined ? { metalness: parsedSurface.metalness } : {}),
+        ...(parsedSurface?.reliefAmount !== undefined
+          ? { reliefAmount: parsedSurface.reliefAmount }
+          : {}),
+        ...(parsedSurface?.reliefSource ? { reliefSource: parsedSurface.reliefSource } : {}),
+        ...(parsedSurface?.ior !== undefined ? { ior: parsedSurface.ior } : {}),
+        ...(parsedSurface?.clearcoat !== undefined ? { clearcoat: parsedSurface.clearcoat } : {}),
       },
       tags,
       description:

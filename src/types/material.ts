@@ -60,7 +60,7 @@ export const SURFACE_FINISHES = [
 export type SurfaceFinish = (typeof SURFACE_FINISHES)[number];
 
 export interface PhysicalScale {
-  /** Real-world repeat width in centimeters (canonical unit; converted to in/mm in UI & .skm). */
+  /** Real-world repeat width in centimeters (canonical unit; converted to in/mm in UI & exports). */
   widthCm: number;
   /** Real-world repeat height in centimeters. */
   heightCm: number;

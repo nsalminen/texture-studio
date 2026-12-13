@@ -7,6 +7,7 @@ import { SourceDropzone } from './components/create/SourceDropzone';
 import { SurfacePickerCanvas } from './components/create/SurfacePickerCanvas';
 import { MaterialInspector } from './components/inspector/MaterialInspector';
 import { LibraryView } from './components/library/LibraryView';
+import { revokeImageBlobUrls, revokeSourceImageUrls } from './lib/blobUrlManager';
 import {
   deleteMaterial,
   deleteUnusedSourceImage,
@@ -123,7 +124,10 @@ export function App() {
   };
 
   const handleDeleteUnusedSource = async (sourceId: string) => {
-    await deleteUnusedSourceImage(sourceId);
+    const deleted = await deleteUnusedSourceImage(sourceId);
+    if (deleted) {
+      revokeSourceImageUrls(sourceId);
+    }
     if (activeSource?.id === sourceId) {
       setActiveSource(null);
       setSamplePoint(null);
@@ -212,7 +216,13 @@ export function App() {
   };
 
   const handleDeleteMaterial = async (materialId: string) => {
-    await deleteMaterial(materialId);
+    const { deletedBlobIds, deletedSourceImageId } = await deleteMaterial(materialId);
+    for (const blobId of deletedBlobIds) {
+      revokeImageBlobUrls(blobId);
+    }
+    if (deletedSourceImageId) {
+      revokeSourceImageUrls(deletedSourceImageId);
+    }
     if (selectedMaterialId === materialId) {
       setSelectedMaterialId(null);
     }

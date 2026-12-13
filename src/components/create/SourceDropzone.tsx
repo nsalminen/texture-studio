@@ -37,6 +37,9 @@ export function SourceDropzone({
     }
   };
 
+  const handleFileRef = useRef(handleFile);
+  handleFileRef.current = handleFile;
+
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const activeTag = document.activeElement?.tagName;
@@ -44,12 +47,12 @@ export function SourceDropzone({
       const pasted = extractImageFileFromClipboard(e);
       if (pasted) {
         e.preventDefault();
-        void handleFile(pasted);
+        void handleFileRef.current(pasted);
       }
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  });
+  }, []);
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();

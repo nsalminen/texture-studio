@@ -15,7 +15,9 @@ import {
   inferCategoryFromName,
   parsePbrZipEntries,
   parsePhysicalScaleFromRenderSetup,
+  parseSurfaceSettingsFromRenderSetup,
   PbrZipImportError,
+  unpackArmRgba,
 } from '../pbrZipImport';
 
 function makeFakePngBytes(seed: number, width = 1024, height = 1024): Uint8Array {
@@ -64,6 +66,46 @@ describe('PBR .zip pack importer (ambientCG, Poly Haven, Poliigon & Texture Stud
       channel: 'roughness',
       needsRoughnessInvert: true,
     });
+    expect(classifyPbrFilename('oak_veneer_01_arm_2k.jpg')?.channel).toBe('arm');
+    expect(classifyPbrFilename('brick_wall_ORM_1k.png')?.channel).toBe('arm');
+    expect(classifyPbrFilename('stone_ao_rough_metal.png')?.channel).toBe('arm');
+  });
+
+  it('resolves Poly Haven nested textures/ folder names accurately and unpacks ARM channels cleanly', () => {
+    const nested = parsePbrZipEntries(
+      {
+        'oak_veneer_01_2k/textures/oak_veneer_01_diff_2k.jpg': makeFakePngBytes(31),
+        'oak_veneer_01_2k/textures/oak_veneer_01_nor_gl_2k.png': makeFakePngBytes(32),
+        'oak_veneer_01_2k/textures/oak_veneer_01_arm_2k.jpg': makeFakePngBytes(33),
+      },
+      'download.zip'
+    );
+    expect(nested).toHaveLength(1);
+    expect(nested[0].name).toBe('Oak Veneer 01');
+    expect(nested[0].armPath).toBe('oak_veneer_01_2k/textures/oak_veneer_01_arm_2k.jpg');
+
+    const rootTextures = parsePbrZipEntries(
+      {
+        'textures/limestone_diff_1k.jpg': makeFakePngBytes(34),
+      },
+      'honed_limestone_1k.zip'
+    );
+    expect(rootTextures).toHaveLength(1);
+    expect(rootTextures[0].name).toBe('Honed Limestone');
+
+    // Dielectric ARM (B=0) produces AO & Roughness only (no fake black metalness map)
+    const dielectricArm = new Uint8ClampedArray([220, 180, 0, 255, 190, 210, 4, 255]);
+    const unpackedDielectric = unpackArmRgba(dielectricArm);
+    expect(unpackedDielectric.ao[0]).toBe(220);
+    expect(unpackedDielectric.roughness[0]).toBe(180);
+    expect(unpackedDielectric.metalness).toBeNull();
+
+    // Metallic ARM (B>8) produces AO, Roughness, AND Metalness
+    const metallicArm = new Uint8ClampedArray([240, 80, 230, 255]);
+    const unpackedMetal = unpackArmRgba(metallicArm);
+    expect(unpackedMetal.ao[0]).toBe(240);
+    expect(unpackedMetal.roughness[0]).toBe(80);
+    expect(unpackedMetal.metalness?.[0]).toBe(230);
   });
 
   it('cleans archive names, infers interior categories, and parses physical scale from render-setup.txt', () => {
@@ -165,6 +207,16 @@ describe('PBR .zip pack importer (ambientCG, Poly Haven, Poliigon & Texture Stud
       metalnessBlob: new Blob([new Uint8Array(makeFakePngBytes(14, 1024, 1024))], { type: 'image/png' }),
       aoBlob: new Blob([new Uint8Array(makeFakePngBytes(15, 1024, 1024))], { type: 'image/png' }),
       physicalScale: { widthCm: 80, heightCm: 40 },
+      renderHints: {
+        roughness: 0.28,
+        reflectivity: 'High',
+        bumpStrength: 'Subtle',
+        metalness: 0.9,
+        ior: 1.65,
+        clearcoat: 0.35,
+        reliefAmount: 0.8,
+        reliefSource: 'normal',
+      },
     });
 
     const singleImported = await importPbrZipPack(singleZip, 'brushed-antique-brass_1024x1024.zip');
@@ -172,12 +224,32 @@ describe('PBR .zip pack importer (ambientCG, Poly Haven, Poliigon & Texture Stud
     expect(singleImported[0].material.name).toBe('Brushed Antique Brass');
     expect(singleImported[0].material.metadata.category).toBe('Metal');
     expect(singleImported[0].material.metadata.physicalScale).toEqual({ widthCm: 80, heightCm: 40 });
+    expect(singleImported[0].material.metadata.renderHints).toMatchObject({
+      roughness: 0.28,
+      metalness: 0.9,
+      ior: 1.65,
+      clearcoat: 0.35,
+      reliefAmount: 0.8,
+      reliefSource: 'normal',
+    });
     expect(singleImported[0].importedMapTypes.sort()).toEqual([
       'ao',
       'metalness',
       'normal',
       'roughness',
     ]);
+
+    const parsedSettings = parseSurfaceSettingsFromRenderSetup(
+      'Surface Settings: Roughness: 0.32 (32%) | Metallic: 85% | IOR: 1.60 (Enscape Specular 67%) | Clearcoat: 45% | Relief: 0.75 (height)'
+    );
+    expect(parsedSettings).toEqual({
+      roughness: 0.32,
+      metalness: 0.85,
+      ior: 1.6,
+      clearcoat: 0.45,
+      reliefAmount: 0.75,
+      reliefSource: 'height',
+    });
 
     // Multi-material group bundle
     const bundle = await buildMaterialsBundleZipBlob([
