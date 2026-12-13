@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
+import type { PbrResolutionMode } from '../../lib/textureResampler';
 import { cmToUnit, formatPhysicalScale, unitToCm } from '../../lib/units';
 import type {
   MaterialMetadata,
@@ -14,12 +15,14 @@ import { PbrMapsSection } from './PbrMapsSection';
 interface MaterialMapsPanelProps {
   material: MaterialRecord;
   preferredUnit: MeasurementUnit;
+  diffuseWidth: number;
+  diffuseHeight: number;
   pbrMaps?: PbrMapRefs;
   hasApiKey: boolean;
   isGeneratingPbr: boolean;
   pbrStatuses: Partial<Record<PbrMapType, 'generating' | 'done' | 'error'>>;
   pbrError: string | null;
-  onGeneratePbrMaps: (mapTypes: PbrMapType[]) => void;
+  onGeneratePbrMaps: (mapTypes: PbrMapType[], resolutionMode: PbrResolutionMode) => void;
   onInspectPbrChannel: (channel: PbrMapType) => void;
   onOpenSettings: () => void;
   onUpdate: (patch: { metadata?: MaterialMetadata }) => Promise<void>;
@@ -28,6 +31,8 @@ interface MaterialMapsPanelProps {
 export function MaterialMapsPanel({
   material,
   preferredUnit,
+  diffuseWidth,
+  diffuseHeight,
   pbrMaps,
   hasApiKey,
   isGeneratingPbr,
@@ -75,6 +80,8 @@ export function MaterialMapsPanel({
       {/* On-Demand PBR Maps Suite (Normal, Roughness, Height) */}
       <PbrMapsSection
         pbrMaps={pbrMaps}
+        diffuseWidth={diffuseWidth}
+        diffuseHeight={diffuseHeight}
         hasApiKey={hasApiKey}
         isGenerating={isGeneratingPbr}
         mapStatuses={pbrStatuses}

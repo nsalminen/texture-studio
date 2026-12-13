@@ -118,6 +118,7 @@ export interface Messages {
     sizeLabel: string;
     usePresets: string;
     customSize: string;
+    customTierBadge: (tier: '1K' | '2K' | '4K') => string;
     seamlessTitle: string;
     seamlessDesc: string;
     hexLockTitle: string;
@@ -320,6 +321,9 @@ export interface Messages {
     roughnessDesc: string;
     heightLabel: string;
     heightDesc: string;
+    resolutionLabel: string;
+    resolution1k: string;
+    resolutionMatch: (tier: '2K' | '4K') => string;
     readyBadge: string;
     generatingBadge: string;
     generateBtn: (count: number) => string;

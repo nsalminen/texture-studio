@@ -13,6 +13,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { getImageBlob } from '../../lib/db';
 import { normalizeHexColor } from '../../lib/promptBuilder';
+import { selectNanoBananaImageConfig } from '../../lib/textureResampler';
 import { formatPhysicalScale } from '../../lib/units';
 import type {
   ImageBlobRecord,
@@ -182,8 +183,19 @@ export function GenerationPanel({
 
         {/* Resolution Selector */}
         <div>
-          <div className="flex items-center justify-between">
-            <label className="text-[11.5px] font-medium text-[#141414]">{t.generate.sizeLabel}</label>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <label className="text-[11.5px] font-medium text-[#141414]">
+                {t.generate.sizeLabel}
+              </label>
+              {customDims && (
+                <span className="rounded-full border border-[#eaeae7] bg-[#fafaf9] px-1.5 py-0.5 text-[10px] font-medium text-[#5c5c58] tabular-nums">
+                  {t.generate.customTierBadge(
+                    selectNanoBananaImageConfig(clampDim(width), clampDim(height)).imageSize
+                  )}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setCustomDims((c) => !c)}
@@ -194,7 +206,7 @@ export function GenerationPanel({
           </div>
 
           {!customDims ? (
-            <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+            <div className="mt-1.5 grid grid-cols-3 gap-1.5">
               {RESOLUTION_TIERS.map((tier) => {
                 const selected = width === tier.px && height === tier.px;
                 return (

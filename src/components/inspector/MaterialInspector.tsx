@@ -37,6 +37,7 @@ import {
   upscaleMaterialVersion,
 } from '../../lib/nanoBananaClient';
 import { generatePbrMapsForVersion } from '../../lib/pbrGenerator';
+import type { PbrResolutionMode } from '../../lib/textureResampler';
 import {
   DEFAULT_ADJUSTMENTS,
   summarizeAdjustments,
@@ -328,11 +329,10 @@ export function MaterialInspector({
     }
   };
 
-  const handleUpscale = async (targetLongEdge: 2048 | 3072 | 4096) => {
+  const handleUpscale = async (targetLongEdge: 2048 | 4096) => {
     setIsIterating(true);
     setIterationError(null);
-    const tier: '2K' | '3K' | '4K' =
-      targetLongEdge === 4096 ? '4K' : targetLongEdge === 3072 ? '3K' : '2K';
+    const tier: '2K' | '4K' = targetLongEdge === 4096 ? '4K' : '2K';
     setIterationStatus(t.status.upscaling(tier));
     try {
       await upscaleMaterialVersion({
@@ -406,7 +406,10 @@ export function MaterialInspector({
     }
   };
 
-  const handleGeneratePbrMaps = async (mapTypes: PbrMapType[]) => {
+  const handleGeneratePbrMaps = async (
+    mapTypes: PbrMapType[],
+    resolutionMode: PbrResolutionMode = '1k'
+  ) => {
     setIsGeneratingPbr(true);
     setPbrError(null);
     setPbrStatuses({});
@@ -415,6 +418,7 @@ export function MaterialInspector({
         material,
         version: activeVersion,
         mapTypes,
+        resolutionMode,
         settings,
         hasServerApiKey,
         onMapStatus: (mapType, state) => {
@@ -737,12 +741,14 @@ export function MaterialInspector({
               <MaterialMapsPanel
                 material={material}
                 preferredUnit={settings.preferredUnit}
+                diffuseWidth={activeVersion.generationParams.width}
+                diffuseHeight={activeVersion.generationParams.height}
                 pbrMaps={activeVersion.pbrMaps}
                 hasApiKey={hasApiKey}
                 isGeneratingPbr={isGeneratingPbr}
                 pbrStatuses={pbrStatuses}
                 pbrError={pbrError}
-                onGeneratePbrMaps={(types) => void handleGeneratePbrMaps(types)}
+                onGeneratePbrMaps={(types, resMode) => void handleGeneratePbrMaps(types, resMode)}
                 onInspectPbrChannel={handleInspectPbrChannel}
                 onOpenSettings={onOpenSettings}
                 onUpdate={handleUpdateSpec}
