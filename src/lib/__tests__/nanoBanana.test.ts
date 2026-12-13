@@ -7,16 +7,48 @@ import {
   computeUpscaledDimensions,
   normalizeHexColor,
 } from '../promptBuilder';
-import { quantizeRgbSamplesToHexes, selectNanoBananaImageConfig } from '../textureResampler';
+import {
+  classifyHexToColorFamily,
+  computePbrDimensions,
+  quantizeRgbSamplesToHexes,
+  selectNanoBananaImageConfig,
+} from '../textureResampler';
+import {
+  DEFAULT_STUDIO_SETTINGS,
+  RESOLUTION_TIERS,
+  snapToResolutionTierPx,
+} from '../../types/settings';
 
 describe('Nano Banana prompt builder, resampler & metadata parser', () => {
-  it('maps requested texture pixel sizes to optimal Nano Banana imageConfig', () => {
+  it('maps requested texture pixel sizes to cost-optimal Nano Banana imageConfig using guarded megapixel buckets', () => {
     expect(selectNanoBananaImageConfig(1000, 1000)).toEqual({
       aspectRatio: '1:1',
       imageSize: '1K',
     });
+    expect(selectNanoBananaImageConfig(1024, 1024)).toEqual({
+      aspectRatio: '1:1',
+      imageSize: '1K',
+    });
+    // Non-square ~1 MP sizes stay in the 1K tier instead of jumping to 2K
+    expect(selectNanoBananaImageConfig(1344, 768)).toEqual({
+      aspectRatio: '16:9',
+      imageSize: '1K',
+    });
+    expect(selectNanoBananaImageConfig(1152, 864)).toEqual({
+      aspectRatio: '4:3',
+      imageSize: '1K',
+    });
+    // Extreme strips >1600px long edge still upgrade to 2K to avoid stretching
+    expect(selectNanoBananaImageConfig(2048, 512)).toEqual({
+      aspectRatio: '21:9',
+      imageSize: '2K',
+    });
     expect(selectNanoBananaImageConfig(2048, 2048)).toEqual({
       aspectRatio: '1:1',
+      imageSize: '2K',
+    });
+    expect(selectNanoBananaImageConfig(2304, 1728)).toEqual({
+      aspectRatio: '4:3',
       imageSize: '2K',
     });
     expect(selectNanoBananaImageConfig(3072, 3072)).toEqual({
@@ -35,6 +67,14 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
       aspectRatio: '4:5',
       imageSize: '1K',
     });
+  });
+
+  it('exposes native 1K/2K/4K resolution tiers and Balanced default thinking depth', () => {
+    expect(RESOLUTION_TIERS.map((t) => t.label)).toEqual(['1K', '2K', '4K']);
+    expect(snapToResolutionTierPx(1000)).toBe(1024);
+    expect(snapToResolutionTierPx(3072)).toBe(2048);
+    expect(snapToResolutionTierPx(4096)).toBe(4096);
+    expect(DEFAULT_STUDIO_SETTINGS.thinkingLevel).toBe('medium');
   });
 
   it('builds de-lit intrinsic albedo prompts with reflection removal and blue circular marker', () => {
@@ -98,13 +138,32 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
     });
     expect(recolorPrompt).toContain('Re-pigment Image 1');
     expect(recolorPrompt).toContain('#6B7D6E');
+    // Iterations (recolor / refine / redo) default to image-only without JSON schema overhead
+    expect(recolorPrompt).not.toContain('```json');
   });
 
-  it('computes proportional 2K/3K/4K upscale dimensions and builds layout-preserving upscale prompts', () => {
+  it('classifies HEX pigments deterministically into interior design color families', () => {
+    expect(classifyHexToColorFamily('#F5F2EB')).toBe('Whites & Creams');
+    expect(classifyHexToColorFamily('#2B2B2D')).toBe('Blacks & Charcoals');
+    expect(classifyHexToColorFamily('#2F4838')).toBe('Greens');
+    expect(classifyHexToColorFamily('#3D5A80')).toBe('Blues');
+    expect(classifyHexToColorFamily('#8B6244')).toBe('Browns & Woods');
+    expect(classifyHexToColorFamily('#B6634D')).toBe('Terracotta & Reds');
+    expect(classifyHexToColorFamily('#9DA3A8')).toBe('Cool Grays');
+    expect(classifyHexToColorFamily('#D6C7B2')).toBe('Warm Neutrals');
+  });
+
+  it('computes proportional 2K/4K upscale dimensions and aspect-preserving 1K PBR map dimensions', () => {
     expect(computeUpscaledDimensions(1000, 1000, 2048)).toEqual({ width: 2048, height: 2048 });
-    expect(computeUpscaledDimensions(1024, 1024, 3072)).toEqual({ width: 3072, height: 3072 });
     expect(computeUpscaledDimensions(1000, 1000, 4096)).toEqual({ width: 4096, height: 4096 });
     expect(computeUpscaledDimensions(1000, 500, 2048)).toEqual({ width: 2048, height: 1024 });
+
+    expect(computePbrDimensions(4096, 4096, '1k')).toEqual({ width: 1024, height: 1024 });
+    expect(computePbrDimensions(2048, 2048, '1k')).toEqual({ width: 1024, height: 1024 });
+    expect(computePbrDimensions(4096, 4096, 'match')).toEqual({ width: 4096, height: 4096 });
+    const widePbr = computePbrDimensions(4096, 2048, '1k');
+    expect(widePbr.width / widePbr.height).toBeCloseTo(2, 1);
+    expect(selectNanoBananaImageConfig(widePbr.width, widePbr.height).imageSize).toBe('1K');
 
     const prompt = buildHeroUpscalePrompt({
       targetWidth: 4096,
@@ -149,6 +208,7 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
     expect(prompt).not.toContain('SEAMLESS TILING (CRITICAL)');
     expect(prompt).toContain('Refine Image 1');
     expect(prompt).toContain('Soften marble veining');
+    expect(prompt).not.toContain('```json');
   });
 
   it('parses fenced JSON metadata and normalizes taxonomy cleanly', () => {

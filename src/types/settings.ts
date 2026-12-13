@@ -3,20 +3,18 @@ export type Locale = 'en' | 'ko';
 export type StudioThinkingLevel = 'minimal' | 'medium' | 'high';
 
 export interface ResolutionTier {
-  label: '1K' | '2K' | '3K' | '4K';
-  px: 1024 | 2048 | 3072 | 4096;
+  label: '1K' | '2K' | '4K';
+  px: 1024 | 2048 | 4096;
 }
 
 export const RESOLUTION_TIERS: readonly ResolutionTier[] = [
   { label: '1K', px: 1024 },
   { label: '2K', px: 2048 },
-  { label: '3K', px: 3072 },
   { label: '4K', px: 4096 },
 ] as const;
 
-export function snapToResolutionTierPx(size: number): 1024 | 2048 | 3072 | 4096 {
-  if (size > 3584) return 4096;
-  if (size > 2560) return 3072;
+export function snapToResolutionTierPx(size: number): 1024 | 2048 | 4096 {
+  if (size > 3072) return 4096;
   if (size > 1536) return 2048;
   return 1024;
 }
@@ -76,7 +74,7 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   defaultSeamless: true,
   preferredUnit: 'in',
   language: 'en',
-  thinkingLevel: 'high',
+  thinkingLevel: 'medium',
 };
 
 export function getActiveModelId(settings: StudioSettings): string {

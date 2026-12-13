@@ -10,8 +10,10 @@ import {
 import { stitchSeamlessPbrRgba } from './seamlessMath';
 import {
   base64ToBlob,
+  computePbrDimensions,
   resampleTextureBlob,
   selectNanoBananaImageConfig,
+  type PbrResolutionMode,
 } from './textureResampler';
 import type {
   MaterialRecord,
@@ -64,6 +66,8 @@ export interface GeneratePbrMapsRequest {
   material: MaterialRecord;
   version: MaterialVersionRecord;
   mapTypes: PbrMapType[];
+  /** Defaults to `'1k'` so 2K/4K hero textures don't pay 4K surcharges for relief/roughness maps. */
+  resolutionMode?: PbrResolutionMode;
   settings: StudioSettings;
   hasServerApiKey: boolean;
   onMapStatus?: (mapType: PbrMapType, state: 'generating' | 'done' | 'error') => void;
@@ -90,14 +94,18 @@ export async function generatePbrMapsForVersion(
   }
 
   const { width, height, seamless } = req.version.generationParams;
-  const { aspectRatio, imageSize } = selectNanoBananaImageConfig(width, height);
+  const { width: pbrWidth, height: pbrHeight } = computePbrDimensions(
+    width,
+    height,
+    req.resolutionMode ?? '1k'
+  );
+  const { aspectRatio, imageSize } = selectNanoBananaImageConfig(pbrWidth, pbrHeight);
   const losslessInput = await prepareLosslessInputPng(baseBlobRec.blob, 2048);
 
-  // Decode exact-resolution albedo RGBA once when roughness is requested so we can detect
-  // desaturated-albedo photocopy failures on dark rustic / matte surfaces.
+  // Decode albedo RGBA at exact PBR target dimensions so roughness calibration matches 1:1
   const albedoRgba =
     req.mapTypes.includes('roughness') && typeof document !== 'undefined'
-      ? (await blobToExactRgba(baseBlobRec.blob, width, height)).rgba
+      ? (await blobToExactRgba(baseBlobRec.blob, pbrWidth, pbrHeight)).rgba
       : undefined;
 
   const bumpStrength = req.material.metadata.renderHints.bumpStrength;
@@ -109,8 +117,8 @@ export async function generatePbrMapsForVersion(
       try {
         const prompt = buildPbrMapPrompt({
           mapType,
-          width,
-          height,
+          width: pbrWidth,
+          height: pbrHeight,
           seamless,
           material: req.material,
         });
@@ -123,21 +131,24 @@ export async function generatePbrMapsForVersion(
           aspectRatio,
           imageSize,
           responseModalities: ['IMAGE'],
-          thinkingLevelOverride: 'high',
         });
 
         const rawBlob = base64ToBlob(raw.imageBase64, raw.mimeType);
-        const exactBlob = await resampleTextureBlob(rawBlob, width, height, {
+        const exactBlob = await resampleTextureBlob(rawBlob, pbrWidth, pbrHeight, {
           seamlessWrap: seamless,
         });
 
         if (typeof document === 'undefined') {
-          results[mapType] = { blob: exactBlob, width, height };
+          results[mapType] = { blob: exactBlob, width: pbrWidth, height: pbrHeight };
           req.onMapStatus?.(mapType, 'done');
           return;
         }
 
-        const { rgba, width: w, height: h } = await blobToExactRgba(exactBlob, width, height);
+        const { rgba, width: w, height: h } = await blobToExactRgba(
+          exactBlob,
+          pbrWidth,
+          pbrHeight
+        );
 
         if (mapType === 'normal') {
           normalizePbrRgba(rgba, 'normal');

@@ -15,6 +15,8 @@ export interface TexturePromptOptions {
   supplementalRequest?: string;
   targetHex?: string;
   locale?: Locale;
+  /** Defaults to true on `initial`, false on `redo`/`refine`/`recolor` to keep iterations image-only. */
+  includeMetadataJson?: boolean;
 }
 
 export function normalizeHexColor(raw?: string): string | null {
@@ -71,7 +73,12 @@ export function buildTextureGenerationPrompt(options: TexturePromptOptions): str
     supplementalRequest,
     targetHex,
     locale = 'en',
+    includeMetadataJson,
   } = options;
+  const shouldIncludeJson = includeMetadataJson ?? mode === 'initial';
+  const outputBlock = shouldIncludeJson
+    ? buildMetadataJsonInstructions(locale)
+    : 'OUTPUT: Return ONLY the diffuse texture map image with no text, annotations, or JSON.';
   const normalizedHex = normalizeHexColor(targetHex);
 
   const coordSummary = samplePoint
@@ -125,7 +132,7 @@ ${hexBlock}${noteBlock}
 
 ${coreQualityRules}
 
-${buildMetadataJsonInstructions(locale)}`;
+${outputBlock}`;
   }
 
   if (mode === 'refine') {
@@ -144,7 +151,7 @@ ${physicalDelightingRules}
 
 ${coreQualityRules}
 
-${buildMetadataJsonInstructions(locale)}`;
+${outputBlock}`;
   }
 
   const redoHint =
@@ -166,13 +173,13 @@ ${physicalDelightingRules}
 
 ${coreQualityRules}
 
-${buildMetadataJsonInstructions(locale)}`;
+${outputBlock}`;
 }
 
 export function computeUpscaledDimensions(
   currentWidth: number,
   currentHeight: number,
-  targetLongEdge: 2048 | 3072 | 4096
+  targetLongEdge: 2048 | 4096
 ): { width: number; height: number } {
   const safeW = Math.max(64, currentWidth);
   const safeH = Math.max(64, currentHeight);

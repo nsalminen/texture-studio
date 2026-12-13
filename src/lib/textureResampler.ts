@@ -1,9 +1,12 @@
+import type { ColorFamily } from '../types/material';
 import { blobToArrayBuffer, loadImageFromBlob } from './hash';
 
 export interface NanoBananaImageConfig {
   aspectRatio: string;
   imageSize: '1K' | '2K' | '4K';
 }
+
+export type PbrResolutionMode = '1k' | 'match';
 
 const SUPPORTED_ASPECT_RATIOS: Array<{ label: string; ratio: number }> = [
   { label: '1:1', ratio: 1 },
@@ -33,11 +36,12 @@ export function selectNanoBananaImageConfig(width: number, height: number): Nano
     }
   }
 
+  const pixels = safeW * safeH;
   const maxSide = Math.max(safeW, safeH);
   let imageSize: '1K' | '2K' | '4K' = '1K';
-  if (maxSide > 2048) {
+  if (pixels > 4_400_000 || maxSide > 3200) {
     imageSize = '4K';
-  } else if (maxSide > 1024) {
+  } else if (pixels > 1_100_000 || maxSide > 1600) {
     imageSize = '2K';
   }
 
@@ -45,6 +49,98 @@ export function selectNanoBananaImageConfig(width: number, height: number): Nano
     aspectRatio: best.label,
     imageSize,
   };
+}
+
+/**
+ * Computes aspect-preserving target dimensions for PBR maps.
+ * In `'1k'` mode, scales `2K`/`4K` textures down into the native `1K` API tier (~1 MP)
+ * so V-Ray / Enscape materials get clean, aligned relief maps without 4K API surcharges.
+ */
+export function computePbrDimensions(
+  diffuseWidth: number,
+  diffuseHeight: number,
+  mode: PbrResolutionMode = '1k'
+): { width: number; height: number } {
+  const safeW = Math.max(64, Math.round(diffuseWidth));
+  const safeH = Math.max(64, Math.round(diffuseHeight));
+  if (mode === 'match' || selectNanoBananaImageConfig(safeW, safeH).imageSize === '1K') {
+    return { width: safeW, height: safeH };
+  }
+
+  const maxPixels = 1_048_576; // 1024 × 1024
+  const maxLongEdge = 1536; // Keeps extreme strips crisp within 21:9 1K native bounds
+  const areaScale = Math.sqrt(maxPixels / (safeW * safeH));
+  const edgeScale = maxLongEdge / Math.max(safeW, safeH);
+  const scale = Math.min(1, areaScale, edgeScale);
+
+  const roundEven = (v: number) => Math.max(64, Math.round(v / 2) * 2);
+  return {
+    width: roundEven(safeW * scale),
+    height: roundEven(safeH * scale),
+  };
+}
+
+/**
+ * Deterministically maps a 6-digit HEX pigment into Texture Studio's interior-design
+ * ColorFamily taxonomy using HSL thresholds (used on image-only HEX recolor versions).
+ */
+export function classifyHexToColorFamily(hex: string): ColorFamily {
+  const cleaned = hex.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return 'Warm Neutrals';
+  }
+
+  const r = parseInt(cleaned.slice(0, 2), 16) / 255;
+  const g = parseInt(cleaned.slice(2, 4), 16) / 255;
+  const b = parseInt(cleaned.slice(4, 6), 16) / 255;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  const l = (max + min) / 2;
+  const s = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
+
+  let h = 0;
+  if (delta > 0) {
+    if (max === r) h = 60 * (((g - b) / delta) % 6);
+    else if (max === g) h = 60 * ((b - r) / delta + 2);
+    else h = 60 * ((r - g) / delta + 4);
+    if (h < 0) h += 360;
+  }
+
+  if (l <= 0.19) return 'Blacks & Charcoals';
+  if (l >= 0.87 && s <= 0.35) return 'Whites & Creams';
+
+  // Low-saturation architectural neutrals
+  if (s <= 0.14) {
+    if (l >= 0.78) return 'Whites & Creams';
+    // Warm-leaning neutrals (beige/taupe/greige) vs cool architectural grays
+    if (r >= b + 0.02 && h >= 15 && h <= 65) return 'Warm Neutrals';
+    return 'Cool Grays';
+  }
+
+  // Warm sand / cream / greige neutrals with moderate saturation
+  if (l >= 0.72 && s <= 0.32 && h >= 20 && h <= 60) {
+    return 'Warm Neutrals';
+  }
+
+  // Chromatic architectural color families
+  if (h >= 75 && h < 170) return 'Greens';
+  if (h >= 170 && h < 265) return 'Blues';
+  if (h >= 265 && h < 335) {
+    return l < 0.38 ? 'Blacks & Charcoals' : 'Terracotta & Reds';
+  }
+  if (h >= 335 || h < 20) {
+    return l < 0.36 && s < 0.48 ? 'Browns & Woods' : 'Terracotta & Reds';
+  }
+  // Orange / Amber / Brown / Yellow range (20..75)
+  if (h >= 20 && h < 44) {
+    if (l <= 0.56) return 'Browns & Woods';
+    return s >= 0.45 ? 'Terracotta & Reds' : 'Warm Neutrals';
+  }
+  // 44..75: Yellows, Ochres, or Olive-Browns
+  if (l <= 0.45) return 'Browns & Woods';
+  return 'Yellows & Ochres';
 }
 
 export function base64ToBlob(base64: string, mimeType = 'image/png'): Blob {

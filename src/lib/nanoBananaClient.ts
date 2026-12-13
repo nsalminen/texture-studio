@@ -16,6 +16,7 @@ import { buildDualSurfaceCues } from './surfaceCueBuilder';
 import {
   base64ToBlob,
   blobToBase64,
+  classifyHexToColorFamily,
   extractDominantHexesFromBlob,
   resampleTextureBlob,
   selectNanoBananaImageConfig,
@@ -474,6 +475,7 @@ export async function iterateMaterialVersion(
     samplePoint: req.material.samplePoint,
     supplementalRequest: req.supplementalRequest,
     locale: req.settings.language,
+    includeMetadataJson: false,
   });
 
   req.onStatus?.(
@@ -486,6 +488,7 @@ export async function iterateMaterialVersion(
     images,
     aspectRatio,
     imageSize,
+    responseModalities: ['IMAGE'],
   });
 
   req.onStatus?.(st.resampling(req.width, req.height));
@@ -494,13 +497,7 @@ export async function iterateMaterialVersion(
     seamlessWrap: req.seamless,
   });
 
-  req.onStatus?.(st.updatingMetadata);
-  const { metadata } = await resolveMetadataWithFallback({
-    rawText: raw.text,
-    textureBlob: exactBlob,
-    settings: req.settings,
-    hasServerApiKey: req.hasServerApiKey,
-  });
+  const dominantHexes = await extractDominantHexesFromBlob(exactBlob, 5);
 
   const resolvedModel = getActiveModelId(req.settings);
   const generationParams: GenerationParams = {
@@ -525,13 +522,7 @@ export async function iterateMaterialVersion(
     note,
     generationParams,
     textureBlob: exactBlob,
-    metadataPatch: {
-      dominantHexes: metadata.dominantHexes,
-      primaryColor: metadata.primaryColor,
-      colorFamily: metadata.colorFamily,
-      finish: metadata.finish,
-      renderHints: metadata.renderHints,
-    },
+    ...(dominantHexes.length > 0 ? { metadataPatch: { dominantHexes } } : {}),
   });
 }
 
@@ -576,6 +567,7 @@ export async function recolorMaterialWithHex(
     samplePoint: req.material.samplePoint,
     targetHex: normalizedHex,
     locale: req.settings.language,
+    includeMetadataJson: false,
   });
 
   req.onStatus?.(st.recoloringHex(normalizedHex));
@@ -586,6 +578,7 @@ export async function recolorMaterialWithHex(
     images: [losslessInput],
     aspectRatio,
     imageSize,
+    responseModalities: ['IMAGE'],
   });
 
   req.onStatus?.(st.resampling(width, height));
@@ -594,13 +587,8 @@ export async function recolorMaterialWithHex(
     seamlessWrap: seamless,
   });
 
-  req.onStatus?.(st.updatingMetadata);
-  const { metadata } = await resolveMetadataWithFallback({
-    rawText: raw.text,
-    textureBlob: exactBlob,
-    settings: req.settings,
-    hasServerApiKey: req.hasServerApiKey,
-  });
+  const dominantHexes = await extractDominantHexesFromBlob(exactBlob, 5);
+  const colorFamily = classifyHexToColorFamily(normalizedHex);
 
   const activeModel = getActiveModelId(req.settings);
   const generationParams: GenerationParams = {
@@ -622,10 +610,12 @@ export async function recolorMaterialWithHex(
     note: `HEX ${normalizedHex}`,
     generationParams,
     textureBlob: exactBlob,
+    // Recolor preserves 1:1 physical geometry & surface relief, so existing PBR maps carry forward free
+    pbrMaps: req.baseVersion.pbrMaps ? { ...req.baseVersion.pbrMaps } : undefined,
     metadataPatch: {
-      dominantHexes: metadata.dominantHexes,
-      primaryColor: metadata.primaryColor,
-      colorFamily: metadata.colorFamily,
+      dominantHexes: dominantHexes.length > 0 ? dominantHexes : [normalizedHex],
+      primaryColor: normalizedHex,
+      colorFamily,
     },
   });
 }
@@ -633,7 +623,7 @@ export async function recolorMaterialWithHex(
 export interface UpscaleMaterialRequest {
   material: MaterialRecord;
   baseVersion: MaterialVersionRecord;
-  targetLongEdge: 2048 | 3072 | 4096;
+  targetLongEdge: 2048 | 4096;
   settings: StudioSettings;
   hasServerApiKey: boolean;
   onStatus?: (stage: string) => void;
@@ -670,8 +660,7 @@ export async function upscaleMaterialVersion(
     materialName: req.material.name,
   });
 
-  const tierLabel: '2K' | '3K' | '4K' =
-    req.targetLongEdge === 4096 ? '4K' : req.targetLongEdge === 3072 ? '3K' : '2K';
+  const tierLabel: '2K' | '4K' = req.targetLongEdge === 4096 ? '4K' : '2K';
   req.onStatus?.(st.upscaling(tierLabel));
   const raw = await invokeNanoBanana({
     settings: req.settings,
@@ -681,7 +670,6 @@ export async function upscaleMaterialVersion(
     aspectRatio,
     imageSize,
     responseModalities: ['IMAGE'],
-    thinkingLevelOverride: 'high',
   });
 
   req.onStatus?.(st.resampling(targetW, targetH));
@@ -696,7 +684,9 @@ export async function upscaleMaterialVersion(
     height: targetH,
     seamless,
     model: activeModel,
-    ...(supportsThinkingConfig(activeModel) ? { thinkingLevel: 'high' } : {}),
+    ...(supportsThinkingConfig(activeModel)
+      ? { thinkingLevel: req.settings.thinkingLevel }
+      : {}),
   };
 
   req.onStatus?.(st.savingVersion);
@@ -707,6 +697,8 @@ export async function upscaleMaterialVersion(
     note: `${targetW}×${targetH} px (${tierLabel})`,
     generationParams,
     textureBlob: exactBlob,
+    // Upscale preserves exact 1:1 UV layout, so approved PBR maps stay attached for free
+    pbrMaps: req.baseVersion.pbrMaps ? { ...req.baseVersion.pbrMaps } : undefined,
     adjustments: { ...req.baseVersion.adjustments },
   });
 }
@@ -778,7 +770,6 @@ export async function healTextureSeams(
     aspectRatio,
     imageSize,
     responseModalities: ['IMAGE'],
-    thinkingLevelOverride: 'high',
   });
 
   req.onStatus?.(st.resampling(width, height));
@@ -790,7 +781,9 @@ export async function healTextureSeams(
     ...req.baseVersion.generationParams,
     seamless: true,
     model: activeModel,
-    ...(supportsThinkingConfig(activeModel) ? { thinkingLevel: 'high' } : {}),
+    ...(supportsThinkingConfig(activeModel)
+      ? { thinkingLevel: req.settings.thinkingLevel }
+      : {}),
   };
 
   req.onStatus?.(st.savingVersion);
