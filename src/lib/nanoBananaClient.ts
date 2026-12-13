@@ -612,6 +612,7 @@ export async function recolorMaterialWithHex(
     textureBlob: exactBlob,
     // Recolor preserves 1:1 physical geometry & surface relief, so existing PBR maps carry forward free
     pbrMaps: req.baseVersion.pbrMaps ? { ...req.baseVersion.pbrMaps } : undefined,
+    pbrMapOrigins: req.baseVersion.pbrMapOrigins ? { ...req.baseVersion.pbrMapOrigins } : undefined,
     metadataPatch: {
       dominantHexes: dominantHexes.length > 0 ? dominantHexes : [normalizedHex],
       primaryColor: normalizedHex,
@@ -699,6 +700,7 @@ export async function upscaleMaterialVersion(
     textureBlob: exactBlob,
     // Upscale preserves exact 1:1 UV layout, so approved PBR maps stay attached for free
     pbrMaps: req.baseVersion.pbrMaps ? { ...req.baseVersion.pbrMaps } : undefined,
+    pbrMapOrigins: req.baseVersion.pbrMapOrigins ? { ...req.baseVersion.pbrMapOrigins } : undefined,
     adjustments: { ...req.baseVersion.adjustments },
   });
 }

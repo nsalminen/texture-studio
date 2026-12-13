@@ -16,9 +16,9 @@ import {
   type PbrResolutionMode,
 } from './textureResampler';
 import type {
+  AiPbrMapType,
   MaterialRecord,
   MaterialVersionRecord,
-  PbrMapType,
 } from '../types/material';
 import type { StudioSettings } from '../types/settings';
 
@@ -65,12 +65,12 @@ function rgbaToPngBlob(rgba: Uint8ClampedArray, width: number, height: number): 
 export interface GeneratePbrMapsRequest {
   material: MaterialRecord;
   version: MaterialVersionRecord;
-  mapTypes: PbrMapType[];
+  mapTypes: AiPbrMapType[];
   /** Defaults to `'1k'` so 2K/4K hero textures don't pay 4K surcharges for relief/roughness maps. */
   resolutionMode?: PbrResolutionMode;
   settings: StudioSettings;
   hasServerApiKey: boolean;
-  onMapStatus?: (mapType: PbrMapType, state: 'generating' | 'done' | 'error') => void;
+  onMapStatus?: (mapType: AiPbrMapType, state: 'generating' | 'done' | 'error') => void;
 }
 
 /**
@@ -109,7 +109,7 @@ export async function generatePbrMapsForVersion(
       : undefined;
 
   const bumpStrength = req.material.metadata.renderHints.bumpStrength;
-  const results: Partial<Record<PbrMapType, { blob: Blob; width: number; height: number }>> = {};
+  const results: Partial<Record<AiPbrMapType, { blob: Blob; width: number; height: number }>> = {};
 
   await Promise.all(
     req.mapTypes.map(async (mapType) => {
@@ -177,5 +177,5 @@ export async function generatePbrMapsForVersion(
     })
   );
 
-  return attachPbrMapsToVersion(req.version.id, results);
+  return attachPbrMapsToVersion(req.version.id, results, 'ai');
 }

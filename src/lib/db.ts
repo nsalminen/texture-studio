@@ -9,6 +9,8 @@ import {
   type MaterialRecord,
   type MaterialSummary,
   type MaterialVersionRecord,
+  type PbrMapOrigin,
+  type PbrMapOrigins,
   type PbrMapRefs,
   type PbrMapType,
   type SamplePoint,
@@ -260,6 +262,8 @@ export interface CreateMaterialInput {
   metadata: MaterialMetadata;
   textureBlob: Blob;
   generationParams: GenerationParams;
+  pbrMaps?: PbrMapRefs;
+  pbrMapOrigins?: PbrMapOrigins;
   note?: string;
   adjustments?: ImageAdjustments;
 }
@@ -286,6 +290,12 @@ export async function createMaterialWithVersion(
     note: input.note?.trim() ?? '',
     generationParams: { ...input.generationParams },
     baseBlobId: imageBlob.id,
+    ...(input.pbrMaps && Object.keys(input.pbrMaps).length > 0
+      ? { pbrMaps: { ...input.pbrMaps } }
+      : {}),
+    ...(input.pbrMapOrigins && Object.keys(input.pbrMapOrigins).length > 0
+      ? { pbrMapOrigins: { ...input.pbrMapOrigins } }
+      : {}),
     adjustments: { ...(input.adjustments ?? DEFAULT_ADJUSTMENTS) },
     createdAt: now,
     updatedAt: now,
@@ -324,6 +334,7 @@ export interface AddVersionInput {
   baseBlobId?: string;
   /** Optional PBR maps inherited by reference (e.g., on non-destructive color adjustments). */
   pbrMaps?: PbrMapRefs;
+  pbrMapOrigins?: PbrMapOrigins;
   adjustments?: ImageAdjustments;
   metadataPatch?: Partial<MaterialMetadata>;
   nameOverride?: string;
@@ -369,6 +380,11 @@ export async function addMaterialVersion(
     (input.kind === 'adjust' && parentVersion?.pbrMaps
       ? { ...parentVersion.pbrMaps }
       : undefined);
+  const inheritedPbrOrigins =
+    input.pbrMapOrigins ??
+    (inheritedPbrMaps && parentVersion?.pbrMapOrigins
+      ? { ...parentVersion.pbrMapOrigins }
+      : undefined);
 
   const now = Date.now();
   const version: MaterialVersionRecord = {
@@ -381,6 +397,7 @@ export async function addMaterialVersion(
     generationParams: { ...input.generationParams },
     baseBlobId: resolvedBlobId,
     ...(inheritedPbrMaps ? { pbrMaps: inheritedPbrMaps } : {}),
+    ...(inheritedPbrOrigins ? { pbrMapOrigins: inheritedPbrOrigins } : {}),
     adjustments: { ...(input.adjustments ?? DEFAULT_ADJUSTMENTS) },
     createdAt: now,
     updatedAt: now,
@@ -445,20 +462,40 @@ export async function updateVersionAdjustments(
  */
 export async function attachPbrMapsToVersion(
   versionId: string,
-  maps: Partial<Record<PbrMapType, { blob: Blob; width: number; height: number }>>
+  maps: Partial<Record<PbrMapType, { blob: Blob; width: number; height: number }>>,
+  origin: PbrMapOrigin = 'ai'
 ): Promise<MaterialVersionRecord> {
   const storedRefs: PbrMapRefs = {};
+  const addedOrigins: PbrMapOrigins = {};
   if (maps.normal) {
     const { record } = await putImageBlob(maps.normal);
     storedRefs.normalBlobId = record.id;
+    addedOrigins.normal = origin;
   }
   if (maps.roughness) {
     const { record } = await putImageBlob(maps.roughness);
     storedRefs.roughnessBlobId = record.id;
+    addedOrigins.roughness = origin;
   }
   if (maps.height) {
     const { record } = await putImageBlob(maps.height);
     storedRefs.heightBlobId = record.id;
+    addedOrigins.height = origin;
+  }
+  if (maps.metalness) {
+    const { record } = await putImageBlob(maps.metalness);
+    storedRefs.metalnessBlobId = record.id;
+    addedOrigins.metalness = origin;
+  }
+  if (maps.ao) {
+    const { record } = await putImageBlob(maps.ao);
+    storedRefs.aoBlobId = record.id;
+    addedOrigins.ao = origin;
+  }
+  if (maps.opacity) {
+    const { record } = await putImageBlob(maps.opacity);
+    storedRefs.opacityBlobId = record.id;
+    addedOrigins.opacity = origin;
   }
 
   const db = await openDatabase();
@@ -480,11 +517,16 @@ export async function attachPbrMapsToVersion(
     ...(existing.pbrMaps ?? {}),
     ...storedRefs,
   };
+  const nextPbrOrigins: PbrMapOrigins = {
+    ...(existing.pbrMapOrigins ?? {}),
+    ...addedOrigins,
+  };
 
   const now = Date.now();
   const updated: MaterialVersionRecord = {
     ...existing,
     pbrMaps: nextPbrMaps,
+    ...(Object.keys(nextPbrOrigins).length > 0 ? { pbrMapOrigins: nextPbrOrigins } : {}),
     updatedAt: now,
   };
   verStore.put(updated);
@@ -557,6 +599,7 @@ export async function duplicateMaterial(
     generationParams: { ...sourceVer.generationParams },
     baseBlobId: sourceVer.baseBlobId,
     ...(sourceVer.pbrMaps ? { pbrMaps: { ...sourceVer.pbrMaps } } : {}),
+    ...(sourceVer.pbrMapOrigins ? { pbrMapOrigins: { ...sourceVer.pbrMapOrigins } } : {}),
     adjustments: { ...sourceVer.adjustments },
     createdAt: now,
     updatedAt: now,

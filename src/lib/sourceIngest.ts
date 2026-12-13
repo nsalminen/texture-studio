@@ -1,6 +1,7 @@
 import { createMaterialWithVersion, putSourceImage } from './db';
 import { readImageDimensions } from './hash';
-import { extractDominantHexesFromBlob } from './textureResampler';
+import { importPbrZipPack, type ImportedPbrMaterialResult } from './pbrZipImport';
+import { classifyHexToColorFamily, extractDominantHexesFromBlob } from './textureResampler';
 import {
   DEFAULT_MATERIAL_METADATA,
   type MaterialRecord,
@@ -78,6 +79,10 @@ export async function importExistingSwatch(
   const title = baseName
     ? baseName.replace(/\b\w/g, (ch) => ch.toUpperCase())
     : 'Imported Texture Swatch';
+  const colorFamily =
+    dominantHexes.length > 0
+      ? classifyHexToColorFamily(dominantHexes[0])
+      : DEFAULT_MATERIAL_METADATA.colorFamily;
 
   const { material, version } = await createMaterialWithVersion({
     name: title,
@@ -85,6 +90,7 @@ export async function importExistingSwatch(
     samplePoint: { x: 0.5, y: 0.5, sampledHex: dominantHexes[0] },
     metadata: {
       ...DEFAULT_MATERIAL_METADATA,
+      colorFamily,
       dominantHexes:
         dominantHexes.length > 0 ? dominantHexes : DEFAULT_MATERIAL_METADATA.dominantHexes,
       tags: ['imported', 'diffuse'],
@@ -100,4 +106,23 @@ export async function importExistingSwatch(
   });
 
   return { material, version };
+}
+
+/**
+ * Unified Library material importer: routes `.zip` archives (ambientCG, Poly Haven,
+ * Poliigon, or Texture Studio material packs) to the PBR zip importer, and plain
+ * images to single-swatch import.
+ */
+export async function importMaterialFile(file: File): Promise<ImportedPbrMaterialResult[]> {
+  const isZip =
+    file.name.toLowerCase().endsWith('.zip') ||
+    file.type === 'application/zip' ||
+    file.type === 'application/x-zip-compressed';
+
+  if (isZip) {
+    return importPbrZipPack(file);
+  }
+
+  const { material, version } = await importExistingSwatch(file);
+  return [{ material, version, importedMapTypes: [] }];
 }

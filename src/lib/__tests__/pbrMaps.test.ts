@@ -204,14 +204,14 @@ describe('PBR map suite prompting, pixel normalization & zip packing', () => {
     expect(data[6]).toBe(255);
   });
 
-  it('packs Albedo + generated PBR maps + .skm + render-setup.txt into a valid All-in-One zip archive', async () => {
+  it('packs Albedo + generated/imported PBR maps + render-setup.txt into a standardized .zip pack without .skm', async () => {
     const zipBlob = await buildPbrPackZipBlob({
       materialName: 'Glazed Sage Ceramic Tile',
       albedoBlob: new Blob(['albedo'], { type: 'image/png' }),
       normalBlob: new Blob(['normal'], { type: 'image/png' }),
       roughnessBlob: new Blob(['roughness'], { type: 'image/png' }),
       heightBlob: new Blob(['height'], { type: 'image/png' }),
-      skmBlob: new Blob(['skm-bytes'], { type: 'application/octet-stream' }),
+      opacityBlob: new Blob(['opacity'], { type: 'image/png' }),
       physicalScale: { widthCm: 60, heightCm: 60 },
       renderHints: { roughness: 0.2, reflectivity: 'High', bumpStrength: 'Subtle' },
     });
@@ -219,32 +219,33 @@ describe('PBR map suite prompting, pixel normalization & zip packing', () => {
     const bytes = new Uint8Array(await blobToArrayBuffer(zipBlob));
     const files = unzipSync(bytes);
     expect(Object.keys(files).sort()).toEqual([
-      'glazed_sage_ceramic_tile.skm',
-      'glazed_sage_ceramic_tile_albedo.png',
-      'glazed_sage_ceramic_tile_height.png',
-      'glazed_sage_ceramic_tile_normal.png',
-      'glazed_sage_ceramic_tile_roughness.png',
+      'glazed_sage_ceramic_tile_Color.png',
+      'glazed_sage_ceramic_tile_Displacement.png',
+      'glazed_sage_ceramic_tile_NormalGL.png',
+      'glazed_sage_ceramic_tile_Opacity.png',
+      'glazed_sage_ceramic_tile_Roughness.png',
       'render-setup.txt',
     ]);
     const setupTxt = strFromU8(files['render-setup.txt']);
-    expect(setupTxt).toContain('glazed_sage_ceramic_tile.skm');
+    expect(setupTxt).toContain('glazed_sage_ceramic_tile_Color.png');
+    expect(setupTxt).toContain('glazed_sage_ceramic_tile_Opacity.png');
     expect(setupTxt).toContain('Linear / Raw');
     expect(setupTxt).toContain('OpenGL +Y');
+    expect(setupTxt).not.toContain('.skm');
   });
 
-  it('bundles multiple selected materials into clean per-material folders with unique slugs', async () => {
+  it('bundles multiple selected materials into clean per-material folders with unique slugs and standard PBR names', async () => {
     const bundle = await buildMaterialsBundleZipBlob([
       {
         materialName: 'White Oak Plank',
         albedoBlob: new Blob(['oak1'], { type: 'image/png' }),
         normalBlob: new Blob(['oak1-n'], { type: 'image/png' }),
-        skmBlob: new Blob(['oak1-skm'], { type: 'application/octet-stream' }),
+        metalnessBlob: new Blob(['oak1-m'], { type: 'image/png' }),
         physicalScale: { widthCm: 100, heightCm: 100 },
       },
       {
         materialName: 'White Oak Plank',
         albedoBlob: new Blob(['oak2'], { type: 'image/png' }),
-        skmBlob: new Blob(['oak2-skm'], { type: 'application/octet-stream' }),
         physicalScale: { widthCm: 120, heightCm: 60 },
       },
     ]);
@@ -255,12 +256,11 @@ describe('PBR map suite prompting, pixel normalization & zip packing', () => {
     const files = unzipSync(new Uint8Array(await blobToArrayBuffer(bundle.blob)));
     expect(Object.keys(files).sort()).toEqual([
       'white_oak_plank/render-setup.txt',
-      'white_oak_plank/white_oak_plank.skm',
-      'white_oak_plank/white_oak_plank_albedo.png',
-      'white_oak_plank/white_oak_plank_normal.png',
+      'white_oak_plank/white_oak_plank_Color.png',
+      'white_oak_plank/white_oak_plank_Metalness.png',
+      'white_oak_plank/white_oak_plank_NormalGL.png',
       'white_oak_plank_2/render-setup.txt',
-      'white_oak_plank_2/white_oak_plank.skm',
-      'white_oak_plank_2/white_oak_plank_albedo.png',
+      'white_oak_plank_2/white_oak_plank_Color.png',
     ]);
   });
 });

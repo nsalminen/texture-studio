@@ -1,4 +1,5 @@
 import type {
+  AiPbrMapType,
   MaterialRecord,
   PbrMapType,
   RenderHints,
@@ -6,7 +7,7 @@ import type {
 } from '../types/material';
 
 export interface PbrPromptOptions {
-  mapType: PbrMapType;
+  mapType: AiPbrMapType;
   width: number;
   height: number;
   seamless: boolean;
@@ -108,7 +109,7 @@ ${alignmentRules}`;
  *   to eliminate dark backface artifacts on steep rustic ridges.
  */
 export function normalizePbrRgba(rgba: Uint8ClampedArray, mapType: PbrMapType): void {
-  if (mapType === 'roughness' || mapType === 'height') {
+  if (mapType !== 'normal') {
     for (let i = 0; i < rgba.length; i += 4) {
       const gray = Math.round(0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2]);
       rgba[i] = gray;

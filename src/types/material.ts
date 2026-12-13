@@ -221,12 +221,20 @@ export interface MaterialRecord {
   updatedAt: number;
 }
 
-export type PbrMapType = 'normal' | 'roughness' | 'height';
+export type AiPbrMapType = 'normal' | 'roughness' | 'height';
+export type ExtraPbrMapType = 'metalness' | 'ao' | 'opacity';
+export type PbrMapType = AiPbrMapType | ExtraPbrMapType;
+
+export type PbrMapOrigin = 'ai' | 'imported';
+export type PbrMapOrigins = Partial<Record<PbrMapType, PbrMapOrigin>>;
 
 export interface PbrMapRefs {
   normalBlobId?: string;
   roughnessBlobId?: string;
   heightBlobId?: string;
+  metalnessBlobId?: string;
+  aoBlobId?: string;
+  opacityBlobId?: string;
 }
 
 export function getPbrMapBlobIds(pbrMaps?: PbrMapRefs): string[] {
@@ -235,6 +243,9 @@ export function getPbrMapBlobIds(pbrMaps?: PbrMapRefs): string[] {
   if (pbrMaps.normalBlobId) ids.push(pbrMaps.normalBlobId);
   if (pbrMaps.roughnessBlobId) ids.push(pbrMaps.roughnessBlobId);
   if (pbrMaps.heightBlobId) ids.push(pbrMaps.heightBlobId);
+  if (pbrMaps.metalnessBlobId) ids.push(pbrMaps.metalnessBlobId);
+  if (pbrMaps.aoBlobId) ids.push(pbrMaps.aoBlobId);
+  if (pbrMaps.opacityBlobId) ids.push(pbrMaps.opacityBlobId);
   return ids;
 }
 
@@ -254,6 +265,8 @@ export interface MaterialVersionRecord {
   baseBlobId: string;
   /** Optional pixel-aligned PBR companion maps (also content-addressed in `imageBlobs`). */
   pbrMaps?: PbrMapRefs;
+  /** Tracks whether each attached PBR map came from an imported pack or AI generation. */
+  pbrMapOrigins?: PbrMapOrigins;
   adjustments: ImageAdjustments;
   createdAt: number;
   /** Timestamp of last mutation (tone adjustments or PBR map attachment); falls back to createdAt. */
