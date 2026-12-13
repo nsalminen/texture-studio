@@ -3,13 +3,15 @@ import { getImageBlob } from './db';
 import { blobToArrayBuffer } from './hash';
 import { bakeAdjustedBlob } from './imageAdjustments';
 import { formatPhysicalScale } from './units';
-import type {
-  ImageAdjustments,
-  MaterialRecord,
-  MaterialSummary,
-  MaterialVersionRecord,
-  PhysicalScale,
-  RenderHints,
+import {
+  iorToEnscapeSpecularPercent,
+  resolveSurfaceFinish,
+  type ImageAdjustments,
+  type MaterialRecord,
+  type MaterialSummary,
+  type MaterialVersionRecord,
+  type PhysicalScale,
+  type RenderHints,
 } from '../types/material';
 
 export type ExportFormat = 'pbr-zip' | 'png' | 'jpg';
@@ -78,9 +80,27 @@ function buildRenderSetupTxt(params: {
       ].join('\n')
     : '';
 
-  const hintsLine = params.renderHints
-    ? `Baseline Roughness: ${params.renderHints.roughness.toFixed(2)} | Reflectivity: ${params.renderHints.reflectivity} | Bump: ${params.renderHints.bumpStrength}`
-    : '';
+  const surface = params.renderHints ? resolveSurfaceFinish(params.renderHints) : null;
+  const specularPct = surface ? iorToEnscapeSpecularPercent(surface.ior) : 50;
+  const hasCustomIor = surface ? Math.abs(surface.ior - 1.5) > 0.005 : false;
+  const hasMetalness = surface ? surface.metalness > 0.005 : false;
+  const hasClearcoat = surface ? surface.clearcoat > 0.005 : false;
+
+  const hintsParts: string[] = [];
+  if (surface) {
+    hintsParts.push(
+      `Roughness: ${surface.roughness.toFixed(2)} (${Math.round(surface.roughness * 100)}%)`
+    );
+    hintsParts.push(`Metallic: ${Math.round(surface.metalness * 100)}%`);
+    hintsParts.push(`IOR: ${surface.ior.toFixed(2)} (Enscape Specular ${specularPct}%)`);
+    if (hasClearcoat) {
+      hintsParts.push(`Clearcoat: ${Math.round(surface.clearcoat * 100)}%`);
+    }
+    if (params.normalFile || params.heightFile) {
+      hintsParts.push(`Relief: ${surface.reliefAmount.toFixed(2)} (${surface.reliefSource})`);
+    }
+  }
+  const hintsLine = hintsParts.length > 0 ? `Surface Settings: ${hintsParts.join(' | ')}` : '';
 
   return [
     `${params.materialName} — SketchUp / Enscape / V-Ray Material Pack`,
@@ -96,16 +116,26 @@ function buildRenderSetupTxt(params: {
     '2. ENSCAPE (Enscape Material Editor)',
     '   - Select the painted SketchUp material (Albedo & scale are inherited from SketchUp).',
     params.normalFile
-      ? `   - Height slot: load "${params.normalFile}" (Type: Normal Map)`
+      ? `   - Height slot: load "${params.normalFile}" (Type: Normal Map${surface ? `, Amount: ${Math.round(surface.reliefAmount * 100)}%` : ''})`
       : null,
     params.heightFile
-      ? `   - OR for 3D relief: load "${params.heightFile}" (Type: Displacement, subtle 0.5–1.5 cm)`
+      ? `   - OR for 3D relief: load "${params.heightFile}" (Type: Displacement${surface ? `, Relief: ${surface.reliefAmount.toFixed(2)}` : ''}, subtle 0.5–1.5 cm)`
       : null,
     params.roughnessFile
       ? `   - Reflections -> Roughness: load "${params.roughnessFile}"`
+      : surface
+        ? `   - Reflections -> Roughness: ${Math.round(surface.roughness * 100)}%`
+        : null,
+    hasCustomIor
+      ? `   - Reflections -> Specular: ${specularPct}% (IOR ${surface!.ior.toFixed(2)})`
       : null,
     params.metalnessFile
       ? `   - Reflections -> Metallic: load "${params.metalnessFile}"`
+      : hasMetalness
+        ? `   - Reflections -> Metallic: ${Math.round(surface!.metalness * 100)}%`
+        : null,
+    hasClearcoat
+      ? `   - Type: Clearcoat (${Math.round(surface!.clearcoat * 100)}% top lacquer / glaze layer)`
       : null,
     params.opacityFile
       ? `   - Transparency -> Mask: load "${params.opacityFile}"`
@@ -115,15 +145,23 @@ function buildRenderSetupTxt(params: {
     `   - Diffuse (sRGB): inherited from SketchUp (or "${params.colorFile}", Color Space: sRGB)`,
     params.roughnessFile
       ? `   - Reflection -> Roughness: enable "Use Roughness", load "${params.roughnessFile}" (Color Space: Linear / Raw)`
-      : null,
+      : surface
+        ? `   - Reflection -> Roughness: enable "Use Roughness", set to ${surface.roughness.toFixed(2)}`
+        : null,
+    surface ? `   - Reflection IOR: ${surface.ior.toFixed(2)}` : null,
     params.metalnessFile
       ? `   - Reflection -> Metalness: load "${params.metalnessFile}" (Color Space: Linear / Raw)`
+      : hasMetalness
+        ? `   - Reflection -> Metalness: ${surface!.metalness.toFixed(2)}`
+        : null,
+    hasClearcoat
+      ? `   - Coat -> Coat Amount: ${surface!.clearcoat.toFixed(2)} (Coat Glossiness: 0.92)`
       : null,
     params.normalFile
-      ? `   - Bump: Mode = "Normal Map (Tangent Space)", load "${params.normalFile}" (Color Space: Linear / Raw, OpenGL +Y)`
+      ? `   - Bump: Mode = "Normal Map (Tangent Space)", load "${params.normalFile}" (Color Space: Linear / Raw, OpenGL +Y${surface ? `, Amount: ${surface.reliefAmount.toFixed(2)}` : ''})`
       : null,
     params.heightFile
-      ? `   - Displacement (optional close-up): load "${params.heightFile}" (Color Space: Linear / Raw, Amount: 0.5–1.5 cm)`
+      ? `   - Displacement (optional close-up): load "${params.heightFile}" (Color Space: Linear / Raw${surface ? `, Relief: ${surface.reliefAmount.toFixed(2)}` : ''}, Amount: 0.5–1.5 cm)`
       : null,
     params.aoFile
       ? `   - Ambient Occlusion: multiply "${params.aoFile}" with Diffuse (Color Space: Linear / Raw)`

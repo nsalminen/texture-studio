@@ -234,6 +234,38 @@ describe('PBR map suite prompting, pixel normalization & zip packing', () => {
     expect(setupTxt).not.toContain('.skm');
   });
 
+  it('writes tuned Roughness, Metallic, IOR / Enscape Specular, Clearcoat, and Relief into render-setup.txt', async () => {
+    const zipBlob = await buildPbrPackZipBlob({
+      materialName: 'Lacquered Brushed Brass',
+      albedoBlob: new Blob(['albedo'], { type: 'image/png' }),
+      normalBlob: new Blob(['normal'], { type: 'image/png' }),
+      physicalScale: { widthCm: 40, heightCm: 40 },
+      renderHints: {
+        roughness: 0.32,
+        reflectivity: 'High',
+        bumpStrength: 'Subtle',
+        metalness: 0.85,
+        reliefAmount: 0.75,
+        reliefSource: 'normal',
+        ior: 1.6,
+        clearcoat: 0.45,
+      },
+    });
+
+    const files = unzipSync(new Uint8Array(await blobToArrayBuffer(zipBlob)));
+    const setupTxt = strFromU8(files['render-setup.txt']);
+    expect(setupTxt).toContain('Reflections -> Roughness: 32%');
+    expect(setupTxt).toContain('Reflections -> Specular: 67% (IOR 1.60)');
+    expect(setupTxt).toContain('Reflections -> Metallic: 85%');
+    expect(setupTxt).toContain('Type: Clearcoat (45%');
+    expect(setupTxt).toContain('Reflection -> Roughness: enable "Use Roughness", set to 0.32');
+    expect(setupTxt).toContain('Reflection IOR: 1.60');
+    expect(setupTxt).toContain('Reflection -> Metalness: 0.85');
+    expect(setupTxt).toContain('Coat -> Coat Amount: 0.45');
+    expect(setupTxt).toContain('Amount: 0.75');
+    expect(setupTxt).not.toContain('.skm');
+  });
+
   it('bundles multiple selected materials into clean per-material folders with unique slugs and standard PBR names', async () => {
     const bundle = await buildMaterialsBundleZipBlob([
       {

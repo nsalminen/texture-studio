@@ -66,12 +66,81 @@ export interface PhysicalScale {
   heightCm: number;
 }
 
+export type ReliefSource = 'normal' | 'height' | 'both';
+
 export interface RenderHints {
   /** Suggested V-Ray / Enscape roughness (0.0 mirror smooth to 1.0 fully matte). */
   roughness: number;
   reflectivity: 'Low' | 'Medium' | 'High';
   bumpStrength: 'None' | 'Subtle' | 'Moderate' | 'Strong';
+  /** Dielectric (0.0) to bare metal (1.0); defaults to 0.0 when omitted. */
+  metalness?: number;
+  /** Tuned 3D relief intensity (0.0 to 1.5); defaults from bumpStrength when omitted. */
+  reliefAmount?: number;
+  /** Preferred relief map source ('normal' | 'height' | 'both'). */
+  reliefSource?: ReliefSource;
+  /** Dielectric index of refraction (1.10 to 2.00; default 1.50 = 50% Enscape Specular). */
+  ior?: number;
+  /** Clearcoat varnish / glaze layer (0.0 to 1.0; default 0.0). */
+  clearcoat?: number;
   notes?: string;
+}
+
+export interface SurfaceFinishState {
+  roughness: number;
+  metalness: number;
+  reliefAmount: number;
+  reliefSource: ReliefSource;
+  ior: number;
+  clearcoat: number;
+}
+
+export function getDefaultReliefAmount(bumpStrength: RenderHints['bumpStrength']): number {
+  switch (bumpStrength) {
+    case 'None':
+      return 0.25;
+    case 'Subtle':
+      return 0.45;
+    case 'Moderate':
+      return 0.65;
+    case 'Strong':
+      return 0.9;
+  }
+}
+
+/**
+ * Converts a dielectric Index of Refraction (IOR) into Enscape's Specular percentage
+ * using Schlick/Fresnel normal reflectance: F0 = ((ior - 1) / (ior + 1))^2, mapped to 0..100%
+ * over [0, 0.08] so standard architectural dielectric IOR 1.50 equals 50%.
+ */
+export function iorToEnscapeSpecularPercent(ior: number): number {
+  const safeIor = Math.max(1.0, ior);
+  const ratio = (safeIor - 1) / (safeIor + 1);
+  const f0 = ratio * ratio;
+  const normalized = Math.max(0, Math.min(1, f0 / 0.08));
+  return Math.round(normalized * 100);
+}
+
+export function resolveSurfaceFinish(hints: RenderHints): SurfaceFinishState {
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+  return {
+    roughness: clamp(Number.isFinite(hints.roughness) ? hints.roughness : 0.65, 0.05, 1.0),
+    metalness: clamp(typeof hints.metalness === 'number' && Number.isFinite(hints.metalness) ? hints.metalness : 0, 0, 1),
+    reliefAmount: clamp(
+      typeof hints.reliefAmount === 'number' && Number.isFinite(hints.reliefAmount)
+        ? hints.reliefAmount
+        : getDefaultReliefAmount(hints.bumpStrength),
+      0,
+      1.5
+    ),
+    reliefSource: hints.reliefSource ?? 'both',
+    ior: clamp(typeof hints.ior === 'number' && Number.isFinite(hints.ior) ? hints.ior : 1.5, 1.1, 2.0),
+    clearcoat: clamp(
+      typeof hints.clearcoat === 'number' && Number.isFinite(hints.clearcoat) ? hints.clearcoat : 0,
+      0,
+      1
+    ),
+  };
 }
 
 export interface MaterialMetadata {
