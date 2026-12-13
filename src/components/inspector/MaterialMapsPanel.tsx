@@ -3,16 +3,19 @@ import { Check, Copy } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import type { PbrResolutionMode } from '../../lib/textureResampler';
 import { cmToUnit, formatPhysicalScale, unitToCm } from '../../lib/units';
-import type {
-  AiPbrMapType,
-  MaterialMetadata,
-  MaterialRecord,
-  PbrMapOrigins,
-  PbrMapRefs,
-  PbrMapType,
+import {
+  finishToDefaultRoughness,
+  type AiPbrMapType,
+  type MaterialMetadata,
+  type MaterialRecord,
+  type PbrMapOrigins,
+  type PbrMapRefs,
+  type PbrMapType,
+  type SurfaceFinishState,
 } from '../../types/material';
 import type { MeasurementUnit } from '../../types/settings';
 import { PbrMapsSection } from './PbrMapsSection';
+import { SurfaceFinishPanel } from './SurfaceFinishPanel';
 
 interface MaterialMapsPanelProps {
   material: MaterialRecord;
@@ -22,12 +25,16 @@ interface MaterialMapsPanelProps {
   diffuseHeight: number;
   pbrMaps?: PbrMapRefs;
   pbrMapOrigins?: PbrMapOrigins;
+  pbrEnabled: boolean;
+  surfaceFinish: SurfaceFinishState;
   hasApiKey: boolean;
   isGeneratingPbr: boolean;
   pbrStatuses: Partial<Record<AiPbrMapType, 'generating' | 'done' | 'error'>>;
   pbrError: string | null;
   onGeneratePbrMaps: (mapTypes: AiPbrMapType[], resolutionMode: PbrResolutionMode) => void;
   onInspectPbrChannel: (channel: PbrMapType) => void;
+  onSurfaceFinishChange: (patch: Partial<SurfaceFinishState>) => void;
+  onResetSurfaceFinish: () => void;
   onOpenSettings: () => void;
   onUpdate: (patch: { metadata?: MaterialMetadata }) => Promise<void>;
 }
@@ -40,12 +47,16 @@ export function MaterialMapsPanel({
   diffuseHeight,
   pbrMaps,
   pbrMapOrigins,
+  pbrEnabled,
+  surfaceFinish,
   hasApiKey,
   isGeneratingPbr,
   pbrStatuses,
   pbrError,
   onGeneratePbrMaps,
   onInspectPbrChannel,
+  onSurfaceFinishChange,
+  onResetSurfaceFinish,
   onOpenSettings,
   onUpdate,
 }: MaterialMapsPanelProps) {
@@ -180,37 +191,20 @@ export function MaterialMapsPanel({
         </button>
       </div>
 
-      {/* V-Ray / Enscape Render Guidance */}
-      <div className="rounded-xl border border-[#eaeae7] bg-[#fafaf9] p-3">
-        <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-          {t.spec.renderHintsTitle}
-        </p>
-        <div className="mt-2 grid grid-cols-3 gap-1.5 text-center">
-          <div className="rounded-lg border border-[#eaeae7] bg-white p-1.5">
-            <p className="text-[10px] text-[#8a8a84]">{t.spec.roughness}</p>
-            <p className="mt-0.5 text-[12.5px] font-medium text-[#141414] tabular-nums">
-              {metaDraft.renderHints.roughness.toFixed(2)}
-            </p>
-          </div>
-          <div className="rounded-lg border border-[#eaeae7] bg-white p-1.5">
-            <p className="text-[10px] text-[#8a8a84]">{t.spec.reflection}</p>
-            <p className="mt-0.5 text-[12.5px] font-medium text-[#141414]">
-              {t.enums.reflectivity[metaDraft.renderHints.reflectivity]}
-            </p>
-          </div>
-          <div className="rounded-lg border border-[#eaeae7] bg-white p-1.5">
-            <p className="text-[10px] text-[#8a8a84]">{t.spec.bump}</p>
-            <p className="mt-0.5 text-[12.5px] font-medium text-[#141414]">
-              {t.enums.bumpStrength[metaDraft.renderHints.bumpStrength]}
-            </p>
-          </div>
-        </div>
-        {metaDraft.renderHints.notes && (
-          <p className="mt-2 text-[11px] leading-relaxed text-[#5c5c58]">
-            {metaDraft.renderHints.notes}
-          </p>
-        )}
-      </div>
+      {/* Unified Surface & Render Settings (live 3D + persisted Enscape/V-Ray settings) */}
+      <SurfaceFinishPanel
+        value={surfaceFinish}
+        defaultRoughness={finishToDefaultRoughness(metaDraft.finish)}
+        defaultBumpStrength={metaDraft.renderHints.bumpStrength}
+        notes={metaDraft.renderHints.notes}
+        pbrEnabled={pbrEnabled}
+        hasNormalMap={Boolean(pbrMaps?.normalBlobId)}
+        hasRoughnessMap={Boolean(pbrMaps?.roughnessBlobId)}
+        hasHeightMap={Boolean(pbrMaps?.heightBlobId)}
+        hasMetalnessMap={Boolean(pbrMaps?.metalnessBlobId)}
+        onChange={onSurfaceFinishChange}
+        onReset={onResetSurfaceFinish}
+      />
     </div>
   );
 }

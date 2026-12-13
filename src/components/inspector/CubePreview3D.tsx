@@ -1,32 +1,53 @@
-import { useEffect, useRef, useState } from 'react';
-import { Box, Circle, Layers, Pause, Play, RotateCcw, Square } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  Circle,
+  Layers,
+  Pause,
+  Play,
+  RectangleHorizontal,
+  RotateCcw,
+  SlidersHorizontal,
+  Square,
+} from 'lucide-react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { useI18n } from '../../i18n/I18nContext';
-import type { PhysicalScale } from '../../types/material';
+import { buildCreviceAoCanvas } from '../../lib/creviceAo';
+import type { PhysicalScale, ReliefSource, SurfaceFinishState } from '../../types/material';
 import type { PbrCanvasSet } from './SingleSwatchViewport';
 
-type PreviewGeometry = 'cube' | 'sphere' | 'plane';
-type LightingPreset = 'daylight' | 'warm' | 'overcast';
-type ReliefSource = 'normal' | 'height' | 'both';
+type PreviewGeometry = 'cube' | 'wall' | 'floor' | 'sphere';
+type LightingPreset = 'daylight' | 'warm' | 'overcast' | 'grazing';
 
 interface CubePreview3DProps {
   adjustedCanvas: HTMLCanvasElement | null;
   pbrCanvases?: PbrCanvasSet;
   pbrTick?: number;
   renderTick: number;
-  initialRoughness: number;
   physicalScale?: PhysicalScale;
+  surfaceFinish: SurfaceFinishState;
+  pbrEnabled: boolean;
+  onTogglePbr: () => void;
+  showSurfaceShortcut?: boolean;
+  onOpenSurfaceSettings?: () => void;
 }
+
+const GEOMETRY_ORBITS: Record<PreviewGeometry, { theta: number; phi: number; radius: number }> = {
+  cube: { theta: 0.68, phi: 1.14, radius: 4.95 },
+  wall: { theta: 0.24, phi: 1.44, radius: 4.55 },
+  floor: { theta: 0.42, phi: 0.72, radius: 5.15 },
+  sphere: { theta: 0.68, phi: 1.14, radius: 4.85 },
+};
 
 const LIGHTING_PRESETS: Record<
   LightingPreset,
   {
-    label: string;
     bg: number;
     envIntensity: number;
     ambientColor: number;
     ambientIntensity: number;
+    keyPos: [number, number, number];
     keyColor: number;
     keyIntensity: number;
     fillColor: number;
@@ -36,43 +57,56 @@ const LIGHTING_PRESETS: Record<
   }
 > = {
   daylight: {
-    label: 'Daylight 5500K',
     bg: 0xf7f7f5,
-    envIntensity: 0.65,
+    envIntensity: 0.7,
     ambientColor: 0xffffff,
-    ambientIntensity: 0.25,
+    ambientIntensity: 0.16,
+    keyPos: [4.5, 6.2, 5.0],
     keyColor: 0xfffcf8,
-    keyIntensity: 1.35,
+    keyIntensity: 1.45,
     fillColor: 0xeef4ff,
     fillIntensity: 0.45,
     rimColor: 0xffffff,
     rimIntensity: 0.35,
   },
   warm: {
-    label: 'Warm 3000K',
     bg: 0xf6f3ee,
-    envIntensity: 0.55,
+    envIntensity: 0.6,
     ambientColor: 0xfff1dc,
-    ambientIntensity: 0.25,
+    ambientIntensity: 0.15,
+    keyPos: [4.5, 6.2, 5.0],
     keyColor: 0xffd9a8,
-    keyIntensity: 1.45,
+    keyIntensity: 1.55,
     fillColor: 0xfff0dd,
     fillIntensity: 0.4,
     rimColor: 0xffe4c4,
     rimIntensity: 0.3,
   },
   overcast: {
-    label: 'Neutral Soft',
     bg: 0xf5f5f5,
-    envIntensity: 0.85,
+    envIntensity: 0.9,
     ambientColor: 0xffffff,
-    ambientIntensity: 0.45,
+    ambientIntensity: 0.22,
+    keyPos: [3.2, 6.8, 4.5],
     keyColor: 0xffffff,
-    keyIntensity: 0.65,
+    keyIntensity: 0.72,
     fillColor: 0xffffff,
-    fillIntensity: 0.45,
+    fillIntensity: 0.48,
     rimColor: 0xffffff,
-    rimIntensity: 0.2,
+    rimIntensity: 0.22,
+  },
+  grazing: {
+    bg: 0xf6f6f4,
+    envIntensity: 0.42,
+    ambientColor: 0xffffff,
+    ambientIntensity: 0.12,
+    keyPos: [-6.2, 2.2, 1.8],
+    keyColor: 0xfff8ee,
+    keyIntensity: 2.15,
+    fillColor: 0xe8f0ff,
+    fillIntensity: 0.22,
+    rimColor: 0xffffff,
+    rimIntensity: 0.18,
   },
 };
 
@@ -81,56 +115,59 @@ export function CubePreview3D({
   pbrCanvases,
   pbrTick = 0,
   renderTick,
-  initialRoughness,
   physicalScale,
+  surfaceFinish,
+  pbrEnabled,
+  onTogglePbr,
+  showSurfaceShortcut = false,
+  onOpenSurfaceSettings,
 }: CubePreview3DProps) {
   const { t } = useI18n();
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [geometryKind, setGeometryKind] = useState<PreviewGeometry>('cube');
   const [uvRepeat, setUvRepeat] = useState(2);
-  const [roughness, setRoughness] = useState(
-    Math.max(0.08, Math.min(0.96, initialRoughness))
-  );
-  const [pbrEnabled, setPbrEnabled] = useState(true);
-  const [reliefSource, setReliefSource] = useState<ReliefSource>('both');
-  const [normalStrength, setNormalStrength] = useState(0.6);
   const [lighting, setLighting] = useState<LightingPreset>('daylight');
   const [autoRotate, setAutoRotate] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
 
   const hasNormalMap = Boolean(pbrCanvases?.normal);
   const hasHeightMap = Boolean(pbrCanvases?.height);
+  const hasDedicatedAo = Boolean(pbrCanvases?.ao);
   const hasAnyPbrMap = Boolean(
     hasNormalMap ||
       pbrCanvases?.roughness ||
       hasHeightMap ||
       pbrCanvases?.metalness ||
-      pbrCanvases?.ao ||
+      hasDedicatedAo ||
       pbrCanvases?.opacity
   );
+
   const activeRelief: ReliefSource =
     hasNormalMap && hasHeightMap
-      ? reliefSource
+      ? surfaceFinish.reliefSource
       : hasNormalMap
         ? 'normal'
         : hasHeightMap
           ? 'height'
           : 'normal';
 
-  // Compute true real-world aspect UV repeat so square tiles stay square on Wall & Sphere
+  // Prefer real imported AO map; fall back to crevice-only AO derived from Height when no dedicated AO exists
+  const resolvedAoCanvas = useMemo(() => {
+    if (pbrCanvases?.ao) return pbrCanvases.ao;
+    if (pbrCanvases?.height) return buildCreviceAoCanvas(pbrCanvases.height);
+    return null;
+    // pbrTick ensures regeneration when an underlying map canvas refreshes
+  }, [pbrCanvases?.ao, pbrCanvases?.height, pbrTick]);
+
+  // Compute true real-world aspect UV repeat so square tiles stay square on Wall/Floor/Sphere
   // and rectangular planks/tiles preserve their widthCm / heightCm proportions
   const tileAspect = physicalScale
     ? Math.max(0.15, Math.min(6, physicalScale.widthCm / Math.max(1, physicalScale.heightCm)))
     : 1;
   const surfaceAspect =
-    geometryKind === 'plane' ? 2.55 / 1.95 : geometryKind === 'sphere' ? 2.0 : 1.0;
+    geometryKind === 'wall' ? 2.55 / 1.95 : geometryKind === 'sphere' ? 2.0 : 1.0;
   const repeatX = uvRepeat * (surfaceAspect / tileAspect);
   const repeatY = uvRepeat;
-
-  // Sync roughness when opening a different material
-  useEffect(() => {
-    setRoughness(Math.max(0.08, Math.min(0.96, initialRoughness)));
-  }, [initialRoughness]);
 
   // Persistent Three.js scene refs
   const sceneRef = useRef<{
@@ -138,7 +175,8 @@ export function CubePreview3D({
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     mesh: THREE.Mesh;
-    material: THREE.MeshStandardMaterial;
+    shadowPlane: THREE.Mesh;
+    material: THREE.MeshPhysicalMaterial;
     texture: THREE.CanvasTexture | null;
     normalTex: THREE.CanvasTexture | null;
     roughnessTex: THREE.CanvasTexture | null;
@@ -176,18 +214,22 @@ export function CubePreview3D({
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance',
+      });
     } catch {
       setWebglError('WebGL is unavailable in this browser context.');
       return;
     }
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMappingExposure = 1.0;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const initW = Math.max(container.clientWidth, 320);
     const initH = Math.max(container.clientHeight, 320);
@@ -203,7 +245,7 @@ export function CubePreview3D({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(LIGHTING_PRESETS.daylight.bg);
 
-    // Studio IBL environment (PMREM RoomEnvironment) for physically accurate PBR roughness & reflections
+    // Studio IBL environment (PMREM RoomEnvironment) for physically accurate r187 reflections
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
@@ -218,10 +260,11 @@ export function CubePreview3D({
     scene.add(ambient);
 
     const keyLight = new THREE.DirectionalLight(0xfffcf8, LIGHTING_PRESETS.daylight.keyIntensity);
-    keyLight.position.set(4.5, 6.2, 5.0);
+    keyLight.position.set(...LIGHTING_PRESETS.daylight.keyPos);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.radius = 2.5;
     scene.add(keyLight);
 
     const fillLight = new THREE.DirectionalLight(0xeef4ff, LIGHTING_PRESETS.daylight.fillIntensity);
@@ -232,7 +275,7 @@ export function CubePreview3D({
     rimLight.position.set(0.5, 4.0, -5.5);
     scene.add(rimLight);
 
-    // Subtle matte studio shadow catcher floor
+    // Subtle matte studio shadow catcher floor (hidden when inspecting horizontal Floor slab)
     const shadowPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(18, 18),
       new THREE.ShadowMaterial({ opacity: 0.05 })
@@ -242,27 +285,30 @@ export function CubePreview3D({
     shadowPlane.receiveShadow = true;
     scene.add(shadowPlane);
 
-    const material = new THREE.MeshStandardMaterial({
+    const material = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       roughness: 0.65,
       metalness: 0.0,
+      ior: 1.5,
+      clearcoat: 0.0,
+      clearcoatRoughness: 0.08,
     });
 
     const cubeGeo = new THREE.BoxGeometry(1.75, 1.75, 1.75);
-    cubeGeo.setAttribute('uv2', cubeGeo.attributes.uv);
     const mesh = new THREE.Mesh(cubeGeo, material);
     mesh.castShadow = true;
     // Convex studio sample never needs self-shadowing (prevents normal-mapped shadow acne)
     mesh.receiveShadow = false;
     scene.add(mesh);
 
+    const initOrbit = GEOMETRY_ORBITS.cube;
     const orbit = {
-      theta: 0.68,
-      phi: 1.14,
-      radius: 4.95,
-      targetTheta: 0.68,
-      targetPhi: 1.14,
-      targetRadius: 4.95,
+      theta: initOrbit.theta,
+      phi: initOrbit.phi,
+      radius: initOrbit.radius,
+      targetTheta: initOrbit.theta,
+      targetPhi: initOrbit.phi,
+      targetRadius: initOrbit.radius,
     };
 
     sceneRef.current = {
@@ -270,6 +316,7 @@ export function CubePreview3D({
       scene,
       camera,
       mesh,
+      shadowPlane,
       material,
       texture: null,
       normalTex: null,
@@ -366,9 +413,7 @@ export function CubePreview3D({
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('wheel', onWheel);
-      if (sceneRef.current?.texture) {
-        sceneRef.current.texture.dispose();
-      }
+      sceneRef.current?.texture?.dispose();
       sceneRef.current?.normalTex?.dispose();
       sceneRef.current?.roughnessTex?.dispose();
       sceneRef.current?.bumpTex?.dispose();
@@ -386,36 +431,44 @@ export function CubePreview3D({
     };
   }, []);
 
-  // Update geometry when switching Cube / Sphere / Wall Plane
+  // Update geometry and smoothly frame the camera when switching Cube / Wall / Floor / Sphere
   useEffect(() => {
     const state = sceneRef.current;
     if (!state) return;
+
     state.mesh.geometry.dispose();
     if (geometryKind === 'cube') {
-      const geo = new THREE.BoxGeometry(1.75, 1.75, 1.75);
-      geo.setAttribute('uv2', geo.attributes.uv);
-      state.mesh.geometry = geo;
-      state.material.side = pbrEnabled && pbrCanvases?.opacity ? THREE.DoubleSide : THREE.FrontSide;
-      state.mesh.position.y = 0;
-    } else if (geometryKind === 'sphere') {
-      // High-density sphere prevents thin battens/beams from tenting into triangles during displacement
-      const geo = new THREE.SphereGeometry(1.18, 256, 160);
-      geo.setAttribute('uv2', geo.attributes.uv);
-      state.mesh.geometry = geo;
-      state.material.side = pbrEnabled && pbrCanvases?.opacity ? THREE.DoubleSide : THREE.FrontSide;
-      state.mesh.position.y = 0;
+      state.mesh.geometry = new THREE.BoxGeometry(1.75, 1.75, 1.75);
+      state.mesh.rotation.set(0, 0, 0);
+      state.mesh.position.set(0, 0, 0);
+      state.shadowPlane.visible = true;
+    } else if (geometryKind === 'wall') {
+      // High-density 384×384 wall plane keeps narrow vertical battens/beams flat-topped & crisp
+      state.mesh.geometry = new THREE.PlaneGeometry(2.55, 1.95, 384, 384);
+      state.mesh.rotation.set(0, 0, 0);
+      state.mesh.position.set(0, 0, 0);
+      state.shadowPlane.visible = true;
+    } else if (geometryKind === 'floor') {
+      // High-density horizontal 384×384 floor slab viewed from a natural standing angle
+      state.mesh.geometry = new THREE.PlaneGeometry(2.85, 2.85, 384, 384);
+      state.mesh.rotation.set(-Math.PI / 2, 0, 0);
+      state.mesh.position.set(0, -0.08, 0);
+      state.shadowPlane.visible = false;
     } else {
-      // High-density 384×384 wall plane keeps narrow vertical beams flat-topped & architectural
-      const geo = new THREE.PlaneGeometry(2.55, 1.95, 384, 384);
-      geo.setAttribute('uv2', geo.attributes.uv);
-      state.mesh.geometry = geo;
-      state.material.side = THREE.DoubleSide;
-      state.mesh.position.y = 0;
+      // High-density sphere prevents thin battens/beams from tenting into triangles during displacement
+      state.mesh.geometry = new THREE.SphereGeometry(1.18, 256, 160);
+      state.mesh.rotation.set(0, 0, 0);
+      state.mesh.position.set(0, 0, 0);
+      state.shadowPlane.visible = true;
     }
-    state.material.needsUpdate = true;
-  }, [geometryKind, pbrEnabled, pbrCanvases?.opacity]);
 
-  // Update lighting preset
+    const view = GEOMETRY_ORBITS[geometryKind];
+    state.orbit.targetTheta = view.theta;
+    state.orbit.targetPhi = view.phi;
+    state.orbit.targetRadius = view.radius;
+  }, [geometryKind]);
+
+  // Update lighting preset (including raking key-light position for Grazing)
   useEffect(() => {
     const state = sceneRef.current;
     if (!state) return;
@@ -424,6 +477,7 @@ export function CubePreview3D({
     state.scene.environmentIntensity = preset.envIntensity;
     state.ambient.color.setHex(preset.ambientColor);
     state.ambient.intensity = preset.ambientIntensity;
+    state.keyLight.position.set(...preset.keyPos);
     state.keyLight.color.setHex(preset.keyColor);
     state.keyLight.intensity = preset.keyIntensity;
     state.fillLight.color.setHex(preset.fillColor);
@@ -432,46 +486,55 @@ export function CubePreview3D({
     state.rimLight.intensity = preset.rimIntensity;
   }, [lighting]);
 
-  // Update surface roughness, normal relief & repeat-damped vertex displacement strength
+  // Update physical surface parameters, relief strength, AO intensity & face culling
   useEffect(() => {
     const state = sceneRef.current;
     if (!state) return;
-    // When roughnessMap is active, Three.js multiplies material.roughness * roughnessMap
+
     const usingRoughnessMap = Boolean(pbrEnabled && pbrCanvases?.roughness);
     const usingMetalnessMap = Boolean(pbrEnabled && pbrCanvases?.metalness);
     const usingOpacityMap = Boolean(pbrEnabled && pbrCanvases?.opacity);
+    const usingDedicatedAo = Boolean(pbrEnabled && hasDedicatedAo);
+    const usingCreviceAo = Boolean(pbrEnabled && !hasDedicatedAo && hasHeightMap);
     const usingDisplacement = Boolean(
       pbrEnabled &&
         hasHeightMap &&
         geometryKind !== 'cube' &&
         (activeRelief === 'height' || activeRelief === 'both')
     );
-    const clampedDepth = Math.min(1.0, normalStrength);
+
+    const clampedDepth = Math.min(1.0, surfaceFinish.reliefAmount);
     const repeatDamping = 1 / Math.sqrt(Math.max(1, Math.max(repeatX, repeatY)));
     const dispScale = usingDisplacement ? 0.028 * clampedDepth * repeatDamping : 0;
 
-    state.material.roughness = usingRoughnessMap ? 1.0 : roughness;
-    state.material.metalness = usingMetalnessMap
-      ? 1.0
-      : usingRoughnessMap
-        ? 0.0
-        : roughness < 0.22
-          ? 0.12
-          : 0.02;
+    // When a PBR map is active, Three.js multiplies scalar factor * map pixel
+    state.material.roughness = usingRoughnessMap ? 1.0 : surfaceFinish.roughness;
+    state.material.metalness = usingMetalnessMap ? 1.0 : surfaceFinish.metalness;
+    state.material.ior = surfaceFinish.ior;
+    state.material.clearcoat = surfaceFinish.clearcoat;
+    state.material.clearcoatRoughness = 0.08;
     state.material.alphaTest = usingOpacityMap ? 0.5 : 0;
-    state.material.aoMapIntensity = 0.75;
-    state.material.normalScale.set(normalStrength, normalStrength);
-    state.material.bumpScale = 0.035 * normalStrength;
+    state.material.side =
+      geometryKind === 'wall' || geometryKind === 'floor' || usingOpacityMap
+        ? THREE.DoubleSide
+        : THREE.FrontSide;
+    state.material.aoMapIntensity = usingDedicatedAo
+      ? 0.8
+      : usingCreviceAo
+        ? 0.5 * Math.min(1.0, surfaceFinish.reliefAmount)
+        : 0;
+    state.material.normalScale.set(surfaceFinish.reliefAmount, surfaceFinish.reliefAmount);
+    state.material.bumpScale = 0.035 * surfaceFinish.reliefAmount;
     state.material.displacementScale = dispScale;
     state.material.displacementBias = -0.5 * dispScale;
     state.material.needsUpdate = true;
   }, [
-    roughness,
-    normalStrength,
+    surfaceFinish,
     pbrEnabled,
     pbrCanvases?.roughness,
     pbrCanvases?.metalness,
     pbrCanvases?.opacity,
+    hasDedicatedAo,
     hasHeightMap,
     geometryKind,
     activeRelief,
@@ -479,7 +542,7 @@ export function CubePreview3D({
     repeatY,
   ]);
 
-  // Bind / refresh live PBR companion maps (Normal, Roughness, Height/Displacement) in linear color space
+  // Bind / refresh live PBR companion maps in linear color space (explicit channel 0 for AO)
   useEffect(() => {
     const state = sceneRef.current;
     if (!state) return;
@@ -488,7 +551,8 @@ export function CubePreview3D({
     const bindLinearMap = (
       currentTex: THREE.CanvasTexture | null,
       sourceCanvas: HTMLCanvasElement | null | undefined,
-      enabled: boolean
+      enabled: boolean,
+      uvChannel?: number
     ): THREE.CanvasTexture | null => {
       if (!enabled || !sourceCanvas) {
         currentTex?.dispose();
@@ -501,23 +565,28 @@ export function CubePreview3D({
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.anisotropy = maxAniso;
+        if (typeof uvChannel === 'number') {
+          tex.channel = uvChannel;
+        }
         tex.repeat.set(repeatX, repeatY);
         tex.needsUpdate = true;
         return tex;
+      }
+      if (typeof uvChannel === 'number') {
+        currentTex.channel = uvChannel;
       }
       currentTex.repeat.set(repeatX, repeatY);
       currentTex.needsUpdate = true;
       return currentTex;
     };
 
-    const useNormal = pbrEnabled && hasNormalMap && (activeRelief === 'normal' || activeRelief === 'both');
+    const useNormal =
+      pbrEnabled && hasNormalMap && (activeRelief === 'normal' || activeRelief === 'both');
     const useDisplacement =
       pbrEnabled &&
       hasHeightMap &&
       geometryKind !== 'cube' &&
       (activeRelief === 'height' || activeRelief === 'both');
-    // When previewing Height-only mode, bind bumpMap alongside displacementMap so fragment shading
-    // also comes strictly from the Height map (matches Enscape Displacement mode honestly).
     const useHeightBump = pbrEnabled && hasHeightMap && activeRelief === 'height';
 
     state.normalTex = bindLinearMap(state.normalTex, pbrCanvases?.normal, useNormal);
@@ -529,7 +598,7 @@ export function CubePreview3D({
       useDisplacement
     );
     state.metalnessTex = bindLinearMap(state.metalnessTex, pbrCanvases?.metalness, pbrEnabled);
-    state.aoTex = bindLinearMap(state.aoTex, pbrCanvases?.ao, pbrEnabled);
+    state.aoTex = bindLinearMap(state.aoTex, resolvedAoCanvas, pbrEnabled, 0);
     state.alphaTex = bindLinearMap(state.alphaTex, pbrCanvases?.opacity, pbrEnabled);
 
     state.material.normalMap = state.normalTex;
@@ -542,6 +611,7 @@ export function CubePreview3D({
     state.material.needsUpdate = true;
   }, [
     pbrCanvases,
+    resolvedAoCanvas,
     pbrEnabled,
     hasNormalMap,
     hasHeightMap,
@@ -552,7 +622,7 @@ export function CubePreview3D({
     geometryKind,
   ]);
 
-  // Bind / refresh live adjusted canvas texture & physical aspect UV repeat
+  // Bind / refresh live adjusted diffuse canvas texture & physical aspect UV repeat
   useEffect(() => {
     const state = sceneRef.current;
     if (!state || !adjustedCanvas) return;
@@ -576,9 +646,10 @@ export function CubePreview3D({
   const handleResetOrbit = () => {
     const state = sceneRef.current;
     if (!state) return;
-    state.orbit.targetTheta = 0.68;
-    state.orbit.targetPhi = 1.14;
-    state.orbit.targetRadius = 4.95;
+    const view = GEOMETRY_ORBITS[geometryKind];
+    state.orbit.targetTheta = view.theta;
+    state.orbit.targetPhi = view.phi;
+    state.orbit.targetRadius = view.radius;
   };
 
   if (webglError) {
@@ -604,49 +675,23 @@ export function CubePreview3D({
         {t.inspector.orbitHint}
       </div>
 
-      {/* Top-Right Relief Source, PBR Toggle, Turntable & Reset */}
+      {/* Top-Right Surface Shortcut, PBR Toggle, Turntable & Reset */}
       <div className="absolute top-3 right-3.5 flex items-center gap-1.5">
-        {pbrEnabled && hasNormalMap && hasHeightMap && (
-          <div className="flex items-center rounded-md border border-[#eaeae7] bg-white/90 p-0.5 backdrop-blur-xs">
-            {(
-              [
-                {
-                  id: 'normal',
-                  label: t.inspector.reliefSourceNormal,
-                  title: t.inspector.reliefSourceNormalTitle,
-                },
-                {
-                  id: 'height',
-                  label: t.inspector.reliefSourceHeight,
-                  title: t.inspector.reliefSourceHeightTitle,
-                },
-                {
-                  id: 'both',
-                  label: t.inspector.reliefSourceBoth,
-                  title: t.inspector.reliefSourceBothTitle,
-                },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setReliefSource(opt.id)}
-                title={opt.title}
-                className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
-                  reliefSource === opt.id
-                    ? 'bg-[#141414] text-white'
-                    : 'text-[#5c5c58] hover:text-[#141414]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+        {showSurfaceShortcut && onOpenSurfaceSettings && (
+          <button
+            type="button"
+            onClick={onOpenSurfaceSettings}
+            title={t.inspector.surfaceShortcutTitle}
+            className="inline-flex items-center gap-1 rounded-md border border-[#eaeae7] bg-white/90 px-2 py-1 text-[11px] font-medium text-[#141414] backdrop-blur-xs transition-colors hover:border-[#141414]"
+          >
+            <SlidersHorizontal className="h-3 w-3" strokeWidth={1.6} />
+            {t.inspector.surfaceShortcutBtn}
+          </button>
         )}
         {hasAnyPbrMap && (
           <button
             type="button"
-            onClick={() => setPbrEnabled((v) => !v)}
+            onClick={onTogglePbr}
             className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium backdrop-blur-xs transition-colors ${
               pbrEnabled
                 ? 'border-[#141414] bg-[#141414] text-white'
@@ -680,15 +725,16 @@ export function CubePreview3D({
         </button>
       </div>
 
-      {/* Bottom 3D Studio Controls (compact single-row fit for 13" laptops) */}
+      {/* Bottom 3D Stage Controls — Strictly Single-Row Camera & Stage Bar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5 border-t border-[#eaeae7] bg-white px-3 py-2">
         {/* Geometry Picker */}
         <div className="flex shrink-0 items-center gap-1">
           {(
             [
               { id: 'cube', label: t.inspector.geomCube, icon: Box },
+              { id: 'wall', label: t.inspector.geomWall, icon: Square },
+              { id: 'floor', label: t.inspector.geomFloor, icon: RectangleHorizontal },
               { id: 'sphere', label: t.inspector.geomSphere, icon: Circle },
-              { id: 'plane', label: t.inspector.geomWall, icon: Square },
             ] as const
           ).map(({ id, label, icon: Icon }) => (
             <button
@@ -735,6 +781,7 @@ export function CubePreview3D({
               key={key}
               type="button"
               onClick={() => setLighting(key)}
+              title={key === 'grazing' ? t.inspector.lightGrazingTitle : undefined}
               className={`whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
                 lighting === key
                   ? 'border-[#141414] bg-[#fafaf9] text-[#141414]'
@@ -745,51 +792,12 @@ export function CubePreview3D({
                 ? t.inspector.lightDaylight
                 : key === 'warm'
                   ? t.inspector.lightWarm
-                  : t.inspector.lightNeutral}
+                  : key === 'overcast'
+                    ? t.inspector.lightNeutral
+                    : t.inspector.lightGrazing}
             </button>
           ))}
         </div>
-
-        {/* Roughness OR Normal Relief Preview Slider */}
-        {pbrEnabled && (pbrCanvases?.normal || pbrCanvases?.height) ? (
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span className="whitespace-nowrap text-[11px] font-medium text-[#8a8a84]">
-              {t.inspector.normalStrengthLabel}
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={1.5}
-              step={0.05}
-              value={normalStrength}
-              onChange={(e) => setNormalStrength(Number(e.target.value))}
-              className="studio-slider w-16"
-              aria-label={t.inspector.normalStrengthLabel}
-            />
-            <span className="w-6 text-right text-[11px] text-[#5c5c58] tabular-nums">
-              {normalStrength.toFixed(1)}
-            </span>
-          </div>
-        ) : (
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span className="whitespace-nowrap text-[11px] font-medium text-[#8a8a84]">
-              {t.inspector.roughnessLabel}
-            </span>
-            <input
-              type="range"
-              min={0.08}
-              max={0.96}
-              step={0.02}
-              value={roughness}
-              onChange={(e) => setRoughness(Number(e.target.value))}
-              className="studio-slider w-16"
-              aria-label={t.inspector.roughnessLabel}
-            />
-            <span className="w-6 text-right text-[11px] text-[#5c5c58] tabular-nums">
-              {roughness.toFixed(2)}
-            </span>
-          </div>
-        )}
       </div>
     </div>
   );

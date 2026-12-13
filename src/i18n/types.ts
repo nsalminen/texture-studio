@@ -253,9 +253,14 @@ export interface Messages {
     geomCube: string;
     geomSphere: string;
     geomWall: string;
+    geomFloor: string;
     lightDaylight: string;
     lightWarm: string;
     lightNeutral: string;
+    lightGrazing: string;
+    lightGrazingTitle: string;
+    surfaceShortcutBtn: string;
+    surfaceShortcutTitle: string;
     roughnessLabel: string;
     pbrMapsActive: string;
     pbrMapsOff: string;
@@ -316,6 +321,21 @@ export interface Messages {
     semanticTags: string;
     addTagPlaceholder: string;
     addBtn: string;
+  };
+  surface: {
+    title: string;
+    resetBtn: string;
+    roughnessLabel: string;
+    fromRoughnessMap: string;
+    metallicLabel: string;
+    fromMetalnessMap: string;
+    reliefLabel: string;
+    finishTuningTitle: string;
+    iorLabel: string;
+    iorHint: string;
+    clearcoatLabel: string;
+    clearcoatHint: string;
+    coatBadge: (percent: number) => string;
   };
   pbr: {
     title: string;

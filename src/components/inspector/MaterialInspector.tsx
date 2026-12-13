@@ -40,6 +40,10 @@ import { generatePbrMapsForVersion } from '../../lib/pbrGenerator';
 import type { PbrResolutionMode } from '../../lib/textureResampler';
 import {
   DEFAULT_ADJUSTMENTS,
+  finishToDefaultRoughness,
+  getDefaultReliefAmount,
+  getPbrMapBlobIds,
+  resolveSurfaceFinish,
   summarizeAdjustments,
   type AiPbrMapType,
   type ImageAdjustments,
@@ -48,6 +52,7 @@ import {
   type MaterialSummary,
   type MaterialVersionRecord,
   type PbrMapType,
+  type SurfaceFinishState,
 } from '../../types/material';
 import type { StudioSettings } from '../../types/settings';
 import { AdjustmentPanel } from './AdjustmentPanel';
@@ -113,6 +118,18 @@ export function MaterialInspector({
   const [swatchChannel, setSwatchChannel] = useState<SwatchChannel>('diffuse');
   const [pbrCanvases, setPbrCanvases] = useState<PbrCanvasSet>({});
   const [pbrTick, setPbrTick] = useState(0);
+  const [pbrEnabled, setPbrEnabled] = useState(true);
+  const [surfaceDraft, setSurfaceDraft] = useState<SurfaceFinishState>(() =>
+    resolveSurfaceFinish(material.metadata.renderHints)
+  );
+  const latestMaterialRef = useRef(material);
+  latestMaterialRef.current = material;
+  const surfaceSaveTimerRef = useRef<number | null>(null);
+  const pendingSurfaceSaveRef = useRef<{
+    materialId: string;
+    baseMetadata: MaterialMetadata;
+    finish: SurfaceFinishState;
+  } | null>(null);
 
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
@@ -132,10 +149,53 @@ export function MaterialInspector({
     setPbrStatuses({});
   }, [activeVersion.id, activeVersion.adjustments]);
 
-  // Decode attached PBR companion maps into preview canvases for Swatch & 3D Cube
+  const flushPendingSurfaceSave = useCallback(() => {
+    if (surfaceSaveTimerRef.current !== null) {
+      window.clearTimeout(surfaceSaveTimerRef.current);
+      surfaceSaveTimerRef.current = null;
+    }
+    const pending = pendingSurfaceSaveRef.current;
+    if (!pending) return;
+    pendingSurfaceSaveRef.current = null;
+
+    const baseMeta =
+      latestMaterialRef.current.id === pending.materialId
+        ? latestMaterialRef.current.metadata
+        : pending.baseMetadata;
+
+    const nextMeta: MaterialMetadata = {
+      ...baseMeta,
+      renderHints: {
+        ...baseMeta.renderHints,
+        roughness: pending.finish.roughness,
+        metalness: pending.finish.metalness,
+        reliefAmount: pending.finish.reliefAmount,
+        reliefSource: pending.finish.reliefSource,
+        ior: pending.finish.ior,
+        clearcoat: pending.finish.clearcoat,
+      },
+    };
+    void updateMaterial(pending.materialId, { metadata: nextMeta }).then(() => onDataMutated());
+  }, [onDataMutated]);
+
+  // Flush any pending debounced surface finish edits on unmount or when switching materials
+  useEffect(() => {
+    return () => {
+      flushPendingSurfaceSave();
+    };
+  }, [material.id, flushPendingSurfaceSave]);
+
+  // Keep live surfaceDraft in sync with stored metadata when no local drag save is pending
+  useEffect(() => {
+    if (!pendingSurfaceSaveRef.current) {
+      setSurfaceDraft(resolveSurfaceFinish(material.metadata.renderHints));
+    }
+  }, [material.id, material.metadata.renderHints]);
+
+  // Decode attached PBR companion maps into 1024px preview canvases for Swatch & 3D Stage
   useEffect(() => {
     const refs = activeVersion.pbrMaps;
-    if (!refs || (!refs.normalBlobId && !refs.roughnessBlobId && !refs.heightBlobId)) {
+    if (!refs || getPbrMapBlobIds(refs).length === 0) {
       setPbrCanvases({});
       setPbrTick((n) => n + 1);
       return;
@@ -146,7 +206,7 @@ export function MaterialInspector({
       if (!blobId) return null;
       const rec = await getImageBlob(blobId);
       if (!rec) return null;
-      const decoded = await decodeBlobToRaster(rec.blob, 768);
+      const decoded = await decodeBlobToRaster(rec.blob, 1024);
       return renderRasterToCanvas(decoded, DEFAULT_ADJUSTMENTS);
     };
 
@@ -256,9 +316,75 @@ export function MaterialInspector({
   };
 
   const handleUpdateSpec = async (patch: { name?: string; metadata?: MaterialMetadata }) => {
+    if (patch.metadata && pendingSurfaceSaveRef.current) {
+      // Preserve any in-flight debounced surface edits when another metadata field saves
+      const fin = pendingSurfaceSaveRef.current.finish;
+      patch = {
+        ...patch,
+        metadata: {
+          ...patch.metadata,
+          renderHints: {
+            ...patch.metadata.renderHints,
+            roughness: fin.roughness,
+            metalness: fin.metalness,
+            reliefAmount: fin.reliefAmount,
+            reliefSource: fin.reliefSource,
+            ior: fin.ior,
+            clearcoat: fin.clearcoat,
+          },
+        },
+      };
+      if (surfaceSaveTimerRef.current !== null) {
+        window.clearTimeout(surfaceSaveTimerRef.current);
+        surfaceSaveTimerRef.current = null;
+      }
+      pendingSurfaceSaveRef.current = null;
+    }
     await updateMaterial(material.id, patch);
     await onDataMutated();
   };
+
+  const scheduleSurfacePersist = useCallback(
+    (nextFinish: SurfaceFinishState) => {
+      pendingSurfaceSaveRef.current = {
+        materialId: latestMaterialRef.current.id,
+        baseMetadata: latestMaterialRef.current.metadata,
+        finish: nextFinish,
+      };
+      if (surfaceSaveTimerRef.current !== null) {
+        window.clearTimeout(surfaceSaveTimerRef.current);
+      }
+      surfaceSaveTimerRef.current = window.setTimeout(() => {
+        flushPendingSurfaceSave();
+      }, 350);
+    },
+    [flushPendingSurfaceSave]
+  );
+
+  const handleSurfaceFinishChange = useCallback(
+    (patch: Partial<SurfaceFinishState>) => {
+      setSurfaceDraft((prev) => {
+        const next = { ...prev, ...patch };
+        scheduleSurfacePersist(next);
+        return next;
+      });
+    },
+    [scheduleSurfacePersist]
+  );
+
+  const handleResetSurfaceFinish = useCallback(() => {
+    const current = latestMaterialRef.current;
+    const resetFinish: SurfaceFinishState = {
+      roughness: finishToDefaultRoughness(current.metadata.finish),
+      metalness: 0,
+      reliefAmount: getDefaultReliefAmount(current.metadata.renderHints.bumpStrength),
+      reliefSource: 'both',
+      ior: 1.5,
+      clearcoat: 0,
+    };
+    setSurfaceDraft(resetFinish);
+    scheduleSurfacePersist(resetFinish);
+  }, [scheduleSurfacePersist]);
 
   const handleSelectVersion = async (versionId: string) => {
     await setActiveVersion(material.id, versionId);
@@ -469,8 +595,23 @@ export function MaterialInspector({
     if (!activeBlob) return;
     setExportMenuOpen(false);
     try {
+      const materialForExport = {
+        ...material,
+        metadata: {
+          ...material.metadata,
+          renderHints: {
+            ...material.metadata.renderHints,
+            roughness: surfaceDraft.roughness,
+            metalness: surfaceDraft.metalness,
+            reliefAmount: surfaceDraft.reliefAmount,
+            reliefSource: surfaceDraft.reliefSource,
+            ior: surfaceDraft.ior,
+            clearcoat: surfaceDraft.clearcoat,
+          },
+        },
+      };
       const filename = await exportMaterialAsset({
-        material,
+        material: materialForExport,
         version: activeVersion,
         baseBlob: activeBlob.blob,
         adjustments: draftAdj,
@@ -674,8 +815,12 @@ export function MaterialInspector({
               pbrCanvases={pbrCanvases}
               pbrTick={pbrTick}
               renderTick={renderTick}
-              initialRoughness={material.metadata.renderHints.roughness}
               physicalScale={material.metadata.physicalScale}
+              surfaceFinish={surfaceDraft}
+              pbrEnabled={pbrEnabled}
+              onTogglePbr={() => setPbrEnabled((v) => !v)}
+              showSurfaceShortcut={inspectorTab !== 'maps'}
+              onOpenSurfaceSettings={() => setInspectorTab('maps')}
             />
           )}
 
@@ -747,12 +892,16 @@ export function MaterialInspector({
                 diffuseHeight={activeVersion.generationParams.height}
                 pbrMaps={activeVersion.pbrMaps}
                 pbrMapOrigins={activeVersion.pbrMapOrigins}
+                pbrEnabled={pbrEnabled}
+                surfaceFinish={surfaceDraft}
                 hasApiKey={hasApiKey}
                 isGeneratingPbr={isGeneratingPbr}
                 pbrStatuses={pbrStatuses}
                 pbrError={pbrError}
                 onGeneratePbrMaps={(types, resMode) => void handleGeneratePbrMaps(types, resMode)}
                 onInspectPbrChannel={handleInspectPbrChannel}
+                onSurfaceFinishChange={handleSurfaceFinishChange}
+                onResetSurfaceFinish={handleResetSurfaceFinish}
                 onOpenSettings={onOpenSettings}
                 onUpdate={handleUpdateSpec}
               />
