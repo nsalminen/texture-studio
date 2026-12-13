@@ -375,21 +375,10 @@ export function SurfacePickerCanvas({
         <div className="pointer-events-none absolute bottom-2.5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#eaeae7] bg-white/95 px-3 py-1 text-[11.5px] text-[#5c5c58] shadow-xs backdrop-blur-xs">
           {samplePoint ? (
             <>
-              {samplePoint.sampledHex && (
-                <span
-                  className="h-3 w-3 rounded-full border border-black/15"
-                  style={{ backgroundColor: samplePoint.sampledHex }}
-                />
-              )}
               <span className="font-medium text-[#141414]">{t.picker.surfaceTargeted}</span>
               <span className="tabular-nums text-[#8a8a84]">
                 ({Math.round(samplePoint.x * 100)}%, {Math.round(samplePoint.y * 100)}%)
               </span>
-              {samplePoint.sampledHex && (
-                <span className="font-mono text-[10.5px] text-[#5c5c58]">
-                  {samplePoint.sampledHex}
-                </span>
-              )}
             </>
           ) : (
             <span>{tool === 'region' ? t.picker.hintRegion : t.picker.hintPoint}</span>

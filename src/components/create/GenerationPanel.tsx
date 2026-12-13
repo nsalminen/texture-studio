@@ -434,6 +434,7 @@ export function GenerationPanel({
                     <img
                       src={previewUrl}
                       alt={activeMaterial.name}
+                      draggable={false}
                       className="h-full w-full object-cover"
                     />
                   ) : (

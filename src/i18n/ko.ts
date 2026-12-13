@@ -338,6 +338,10 @@ export const koMessages: Messages = {
   },
   adjust: {
     heading: '색상 · 톤 보정',
+    subTabTone: '색상 · 톤',
+    subTabAi: 'AI 편집',
+    pbrKeepNote: '기존 PBR 맵이 자동으로 유지됩니다.',
+    pbrResetNote: '새 버전에는 PBR 맵이 자동 복사되지 않습니다 (이전 버전 맵은 유지).',
     resetAll: '전체 초기화',
     description: '항목명을 더블클릭하면 초기화됩니다.',
     presetWarmer: '따뜻하게',

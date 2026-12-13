@@ -292,6 +292,10 @@ export interface Messages {
   };
   adjust: {
     heading: string;
+    subTabTone: string;
+    subTabAi: string;
+    pbrKeepNote: string;
+    pbrResetNote: string;
     resetAll: string;
     description: string;
     presetWarmer: string;

@@ -174,6 +174,7 @@ export function SourceDropzone({
                     <img
                       src={thumbUrl}
                       alt={src.label}
+                      draggable={false}
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   </div>

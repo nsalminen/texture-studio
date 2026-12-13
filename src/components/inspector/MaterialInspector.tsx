@@ -9,6 +9,7 @@ import {
   History,
   Layers,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Star,
   Tag,
@@ -58,6 +59,7 @@ import {
 } from '../../types/material';
 import type { StudioSettings } from '../../types/settings';
 import { AdjustmentPanel } from './AdjustmentPanel';
+import { AiEditPanel } from './AiEditPanel';
 import { MaterialMapsPanel } from './MaterialMapsPanel';
 import { MaterialSpecPanel } from './MaterialSpecPanel';
 import {
@@ -74,6 +76,7 @@ const LazyCubePreview3D = lazy(() =>
 
 export type ViewportMode = 'swatch' | 'tile' | 'cube3d';
 export type InspectorTab = 'adjust' | 'maps' | 'details' | 'versions';
+type AdjustSubTab = 'tone' | 'ai';
 
 interface MaterialInspectorProps {
   summary: MaterialSummary;
@@ -107,6 +110,7 @@ export function MaterialInspector({
 
   const [viewportMode, setViewportMode] = useState<ViewportMode>(initialViewportMode);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('adjust');
+  const [adjustSubTab, setAdjustSubTab] = useState<AdjustSubTab>('tone');
 
   const [draftAdj, setDraftAdj] = useState<ImageAdjustments>({ ...activeVersion.adjustments });
   const [versions, setVersions] = useState<MaterialVersionRecord[]>([]);
@@ -441,7 +445,8 @@ export function MaterialInspector({
       await refreshVersions();
     } catch (err) {
       setIterationError(err instanceof Error ? err.message : 'Iteration failed.');
-      setInspectorTab('versions');
+      setInspectorTab('adjust');
+      setAdjustSubTab('ai');
     } finally {
       setIsIterating(false);
       setIterationStatus('');
@@ -465,7 +470,8 @@ export function MaterialInspector({
       await refreshVersions();
     } catch (err) {
       setIterationError(err instanceof Error ? err.message : 'HEX recolor failed.');
-      setInspectorTab('versions');
+      setInspectorTab('adjust');
+      setAdjustSubTab('ai');
     } finally {
       setIsIterating(false);
       setIterationStatus('');
@@ -490,7 +496,8 @@ export function MaterialInspector({
       await refreshVersions();
     } catch (err) {
       setIterationError(err instanceof Error ? err.message : 'Upscale failed.');
-      setInspectorTab('versions');
+      setInspectorTab('adjust');
+      setAdjustSubTab('ai');
     } finally {
       setIsIterating(false);
       setIterationStatus('');
@@ -513,7 +520,8 @@ export function MaterialInspector({
       await refreshVersions();
     } catch (err) {
       setIterationError(err instanceof Error ? err.message : 'Seam healing failed.');
-      setInspectorTab('versions');
+      setInspectorTab('adjust');
+      setAdjustSubTab('ai');
     } finally {
       setIsIterating(false);
       setIterationStatus('');
@@ -543,7 +551,8 @@ export function MaterialInspector({
       await refreshVersions();
     } catch (err) {
       setIterationError(err instanceof Error ? err.message : 'Lighting equalization failed.');
-      setInspectorTab('versions');
+      setInspectorTab('adjust');
+      setAdjustSubTab('ai');
     } finally {
       setIsIterating(false);
       setIterationStatus('');
@@ -914,14 +923,65 @@ export function MaterialInspector({
 
           <div className="flex-1 overflow-y-auto p-4">
             {inspectorTab === 'adjust' ? (
-              <AdjustmentPanel
-                draft={draftAdj}
-                saved={activeVersion.adjustments}
-                onChange={setDraftAdj}
-                onSaveNewVersion={handleSaveAsNewVersion}
-                onUpdateCurrentVersion={handleUpdateCurrentVersion}
-                isSaving={isSavingAdj}
-              />
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 rounded-lg border border-[#eaeae7] bg-[#f7f7f5] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setAdjustSubTab('tone')}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                      adjustSubTab === 'tone'
+                        ? 'bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                        : 'text-[#5c5c58] hover:text-[#141414]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3 w-3 shrink-0" strokeWidth={1.6} />
+                    <span>{t.adjust.subTabTone}</span>
+                    {hasUnsavedAdj && (
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+                        title={t.inspector.unsavedAdjustmentsTooltip}
+                      />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdjustSubTab('ai')}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                      adjustSubTab === 'ai'
+                        ? 'bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                        : 'text-[#5c5c58] hover:text-[#141414]'
+                    }`}
+                  >
+                    <Sparkles className="h-3 w-3 shrink-0" strokeWidth={1.6} />
+                    <span>{t.adjust.subTabAi}</span>
+                  </button>
+                </div>
+
+                {adjustSubTab === 'tone' ? (
+                  <AdjustmentPanel
+                    draft={draftAdj}
+                    saved={activeVersion.adjustments}
+                    onChange={setDraftAdj}
+                    onSaveNewVersion={handleSaveAsNewVersion}
+                    onUpdateCurrentVersion={handleUpdateCurrentVersion}
+                    isSaving={isSavingAdj}
+                  />
+                ) : (
+                  <AiEditPanel
+                    material={material}
+                    activeVersion={activeVersion}
+                    sourceImage={sourceImage}
+                    hasApiKey={hasApiKey}
+                    isIterating={isIterating}
+                    iterationStatus={iterationStatus}
+                    iterationError={iterationError}
+                    onIterate={(opts) => void handleIterate(opts)}
+                    onRecolorHex={(hex) => void handleRecolorHex(hex)}
+                    onUpscale={(edge) => void handleUpscale(edge)}
+                    onOpenSettings={onOpenSettings}
+                  />
+                )}
+              </div>
             ) : inspectorTab === 'maps' ? (
               <MaterialMapsPanel
                 material={material}
@@ -952,18 +1012,10 @@ export function MaterialInspector({
                 activeVersion={activeVersion}
                 versions={versions}
                 sourceImage={sourceImage}
-                hasApiKey={hasApiKey}
-                isIterating={isIterating}
-                iterationStatus={iterationStatus}
-                iterationError={iterationError}
                 onSelectVersion={handleSelectVersion}
                 onDuplicateFromVersion={handleDuplicateFromVersion}
                 onDeleteVersion={handleDeleteVersion}
-                onIterate={(opts) => void handleIterate(opts)}
-                onRecolorHex={(hex) => void handleRecolorHex(hex)}
-                onUpscale={(edge) => void handleUpscale(edge)}
                 onContinueInSurfacePicker={() => onContinueInPicker(material.id)}
-                onOpenSettings={onOpenSettings}
               />
             )}
           </div>

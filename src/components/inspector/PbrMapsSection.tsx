@@ -47,7 +47,7 @@ export function PbrMapsSection({
   const [selected, setSelected] = useState<Record<AiPbrMapType, boolean>>(() => ({
     normal: pbrMapOrigins?.normal !== 'imported',
     roughness: pbrMapOrigins?.roughness !== 'imported',
-    height: pbrMapOrigins?.height !== 'imported',
+    height: false,
   }));
   const [resolutionMode, setResolutionMode] = useState<PbrResolutionMode>('1k');
 
@@ -57,7 +57,7 @@ export function PbrMapsSection({
     setSelected({
       normal: pbrMapOrigins?.normal !== 'imported',
       roughness: pbrMapOrigins?.roughness !== 'imported',
-      height: pbrMapOrigins?.height !== 'imported',
+      height: false,
     });
   }, [versionId, pbrMapOrigins?.normal, pbrMapOrigins?.roughness, pbrMapOrigins?.height]);
 

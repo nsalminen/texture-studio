@@ -348,6 +348,10 @@ export const enMessages: Messages = {
   },
   adjust: {
     heading: 'Tone & Color',
+    subTabTone: 'Tone & Color',
+    subTabAi: 'AI Edit',
+    pbrKeepNote: 'Existing PBR maps stay attached automatically.',
+    pbrResetNote: 'Creates a new version without carrying over PBR maps (earlier versions keep their maps).',
     resetAll: 'Reset All',
     description: 'Double-click any label to reset.',
     presetWarmer: 'Warmer',

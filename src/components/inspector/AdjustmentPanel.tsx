@@ -61,23 +61,18 @@ export function AdjustmentPanel({
 
   return (
     <div className="flex flex-col gap-3">
-      <div>
-        <div className="flex items-center justify-between">
-          <p className="text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
-            {t.adjust.heading}
-          </p>
-          {!isDefault && (
-            <button
-              type="button"
-              onClick={() => onChange({ ...DEFAULT_ADJUSTMENTS })}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5c5c58] hover:text-[#141414]"
-            >
-              <RotateCcw className="h-3 w-3" strokeWidth={1.6} />
-              {t.adjust.resetAll}
-            </button>
-          )}
-        </div>
-        <p className="mt-0.5 text-[11px] leading-snug text-[#8a8a84]">{t.adjust.description}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[11px] leading-snug text-[#8a8a84]">{t.adjust.description}</p>
+        {!isDefault && (
+          <button
+            type="button"
+            onClick={() => onChange({ ...DEFAULT_ADJUSTMENTS })}
+            className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[#5c5c58] hover:text-[#141414]"
+          >
+            <RotateCcw className="h-3 w-3" strokeWidth={1.6} />
+            {t.adjust.resetAll}
+          </button>
+        )}
       </div>
 
       {/* Quick Interior Presets */}

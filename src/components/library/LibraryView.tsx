@@ -89,11 +89,31 @@ export function LibraryView({
   const [isImportingMaterial, setIsImportingMaterial] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const dragDepthRef = useRef(0);
+  const isInternalDragRef = useRef(false);
   const [exportNotice, setExportNotice] = useState<{
     kind: 'success' | 'error';
     text: string;
   } | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onDragStart = () => {
+      isInternalDragRef.current = true;
+    };
+    const clearInternalDrag = () => {
+      isInternalDragRef.current = false;
+      dragDepthRef.current = 0;
+      setIsDraggingFiles(false);
+    };
+    window.addEventListener('dragstart', onDragStart, true);
+    window.addEventListener('dragend', clearInternalDrag, true);
+    window.addEventListener('drop', clearInternalDrag, true);
+    return () => {
+      window.removeEventListener('dragstart', onDragStart, true);
+      window.removeEventListener('dragend', clearInternalDrag, true);
+      window.removeEventListener('drop', clearInternalDrag, true);
+    };
+  }, []);
 
   useEffect(() => {
     if (!selectionMode) return;
@@ -221,8 +241,15 @@ export function LibraryView({
     }
   };
 
-  const hasDraggedFiles = (e: React.DragEvent) =>
-    Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  const hasDraggedFiles = (e: React.DragEvent) => {
+    if (isInternalDragRef.current) return false;
+    const types = Array.from(e.dataTransfer?.types ?? []);
+    // Native browser drags of in-page images/elements expose text/html or text/uri-list alongside Files;
+    // genuine OS file drops from Finder / Explorer only expose Files (never text/html).
+    if (!types.includes('Files')) return false;
+    if (types.includes('text/html') || types.includes('text/uri-list')) return false;
+    return true;
+  };
 
   const handleDragEnter = (e: React.DragEvent) => {
     if (!hasDraggedFiles(e)) return;
@@ -590,6 +617,7 @@ export function LibraryView({
                       <img
                         src={srcThumb}
                         alt={group.label}
+                        draggable={false}
                         className="h-8 w-11 rounded-md border border-[#eaeae7] object-cover"
                       />
                     )}

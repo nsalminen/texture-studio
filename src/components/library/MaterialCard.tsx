@@ -56,6 +56,7 @@ export function MaterialCard({
 
   return (
     <article
+      draggable={false}
       onClick={handleCardClick}
       role="button"
       tabIndex={0}
@@ -89,6 +90,7 @@ export function MaterialCard({
             <img
               src={thumbUrl}
               alt={material.name}
+              draggable={false}
               style={{ filter: filterCss }}
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             />
