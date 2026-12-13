@@ -191,7 +191,17 @@ export const enMessages: Messages = {
     emptyTitle: 'No materials yet',
     emptyBody: 'Sample any surface from a reference photo to build your material library.',
     sampleFirst: 'Sample a Surface',
-    importSwatch: 'Import Swatch',
+    importMaterial: 'Import Material',
+    importingMaterial: 'Importing…',
+    importedMaterialNotice: (count, mapCount) => {
+      if (count === 1 && mapCount > 0) {
+        return `Imported 1 material with ${mapCount} predefined PBR ${mapCount === 1 ? 'map' : 'maps'}`;
+      }
+      return `Imported ${count} ${count === 1 ? 'material' : 'materials'}`;
+    },
+    importBackupWrongPlace:
+      'That looks like a full library backup — import it in Settings → Library Backup.',
+    importInvalidMaterial: 'Could not read texture maps from the selected file.',
     selectBtn: 'Select',
     selectAllBtn: 'Select All',
     deselectAllBtn: 'Deselect All',
@@ -257,10 +267,8 @@ export const enMessages: Messages = {
     exportPngDesc: (w, h) => `Lossless ${w}×${h} · SketchUp / V-Ray / Enscape`,
     exportJpgTitle: 'Diffuse Map (.jpg)',
     exportJpgDesc: 'Compact 95% quality for lighter models',
-    exportSkmTitle: 'SketchUp Material (.skm)',
-    exportSkmDesc: 'Includes texture + real-world scale XML + swatch icon',
-    exportPbrZipTitle: 'PBR Material Pack (.zip)',
-    exportPbrZipDesc: (mapsLabel) => `SketchUp .skm + ${mapsLabel} + V-Ray / Enscape setup`,
+    exportPbrZipTitle: 'Material Pack (.zip)',
+    exportPbrZipDesc: (mapsLabel) => `${mapsLabel} + SketchUp / Enscape / V-Ray setup`,
     exportedNotice: (filename) => `Exported ${filename}`,
     preparingSwatch: 'Preparing diffuse swatch…',
     generatingNext: 'Generating next version…',
@@ -314,6 +322,9 @@ export const enMessages: Messages = {
     channelNormal: 'Normal',
     channelRoughness: 'Roughness',
     channelHeight: 'Height',
+    channelMetalness: 'Metalness',
+    channelAo: 'AO',
+    channelOpacity: 'Opacity',
     webglUnavailable: 'WebGL is unavailable in this browser.',
   },
   adjust: {
@@ -347,7 +358,7 @@ export const enMessages: Messages = {
     finish: 'Finish / Sheen',
     pattern: 'Pattern',
     physicalScaleTitle: 'Physical Tile Scale',
-    physicalScaleHint: 'Embedded in SketchUp .skm',
+    physicalScaleHint: 'Saved in Material Pack (.zip)',
     copyScale: (readout) => `Copy scale (${readout})`,
     copiedScale: (readout) => `Copied ${readout}`,
     renderHintsTitle: 'V-Ray / Enscape Hints',
@@ -371,8 +382,13 @@ export const enMessages: Messages = {
     resolution1k: '1K',
     resolutionMatch: (tier) => `Match (${tier})`,
     readyBadge: 'Ready',
+    includedBadge: 'Included',
     generatingBadge: 'Generating…',
-    generateBtn: (count) => `Generate ${count} PBR ${count === 1 ? 'Map' : 'Maps'}`,
+    extraIncludedTitle: 'Additional Included Maps',
+    allowOverwriteIncluded: 'Allow AI overwrite of included maps',
+    predefinedLockedHint: 'Predefined maps from the imported pack are protected from accidental AI overwrite.',
+    generateBtn: (count) =>
+      count === 0 ? 'Generate PBR Maps' : `Generate ${count} PBR ${count === 1 ? 'Map' : 'Maps'}`,
     regenerateBtn: (count) => `Regenerate ${count} Selected`,
     generatingStatus: 'Generating aligned PBR maps…',
     inspectChannelHint: 'Click any ready map to preview in the viewport',

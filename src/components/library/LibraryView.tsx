@@ -11,6 +11,7 @@ import {
 import { useI18n } from '../../i18n/I18nContext';
 import type { Messages } from '../../i18n/types';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
+import { PbrZipImportError } from '../../lib/pbrZipImport';
 import type { LibrarySyncController } from '../../lib/sync/syncManager';
 import type { MaterialSummary } from '../../types/material';
 import type { MeasurementUnit } from '../../types/settings';
@@ -29,7 +30,7 @@ interface LibraryViewProps {
   onDuplicateMaterial: (materialId: string) => void;
   onToggleFavorite: (materialId: string, favorite: boolean) => void;
   onDeleteMaterial: (materialId: string) => void;
-  onImportSwatch: (file: File) => void;
+  onImportMaterials: (files: File[]) => Promise<{ count: number; mapCount: number }>;
   onExportSelected: (summaries: MaterialSummary[]) => Promise<{ filename: string; count: number }>;
   onGoToCreate: () => void;
   onOpenSourceInCreate?: (sourceImageId: string) => void;
@@ -69,7 +70,7 @@ export function LibraryView({
   onDuplicateMaterial,
   onToggleFavorite,
   onDeleteMaterial,
-  onImportSwatch,
+  onImportMaterials,
   onExportSelected,
   onGoToCreate,
   onOpenSourceInCreate,
@@ -80,6 +81,7 @@ export function LibraryView({
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [isExportingSelected, setIsExportingSelected] = useState(false);
+  const [isImportingMaterial, setIsImportingMaterial] = useState(false);
   const [exportNotice, setExportNotice] = useState<{
     kind: 'success' | 'error';
     text: string;
@@ -189,6 +191,29 @@ export function LibraryView({
     ? items.find((i) => i.material.id === pendingDeleteId) ?? null
     : null;
 
+  const handleImportFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0 || isImportingMaterial) return;
+    const files = Array.from(fileList);
+    setIsImportingMaterial(true);
+    try {
+      const res = await onImportMaterials(files);
+      if (res.count > 0) {
+        showNotice('success', t.library.importedMaterialNotice(res.count, res.mapCount));
+      }
+    } catch (err) {
+      if (err instanceof PbrZipImportError && err.code === 'IS_LIBRARY_BACKUP') {
+        showNotice('error', t.library.importBackupWrongPlace);
+      } else {
+        showNotice(
+          'error',
+          err instanceof Error && err.message ? err.message : t.library.importInvalidMaterial
+        );
+      }
+    } finally {
+      setIsImportingMaterial(false);
+    }
+  };
+
   const renderSyncPill = () => {
     const { status, folderName } = sync.state;
     if (status === 'disconnected') return null;
@@ -265,21 +290,34 @@ export function LibraryView({
           </button>
           <button
             type="button"
+            disabled={isImportingMaterial}
             onClick={() => importInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-3.5 py-2 text-[12.5px] font-medium text-[#141414] transition-colors hover:border-[#141414]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-3.5 py-2 text-[12.5px] font-medium text-[#141414] transition-colors hover:border-[#141414] disabled:opacity-50"
           >
             <Upload className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
-            {t.library.importSwatch}
+            {isImportingMaterial ? t.library.importingMaterial : t.library.importMaterial}
           </button>
         </div>
+        {exportNotice && (
+          <p
+            role="status"
+            className={`mt-4 rounded-full border px-3 py-1 text-[11.5px] font-medium ${
+              exportNotice.kind === 'error'
+                ? 'border-red-200 bg-red-50 text-red-700'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            }`}
+          >
+            {exportNotice.text}
+          </p>
+        )}
         <input
           ref={importInputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/avif"
+          multiple
+          accept="image/jpeg,image/png,image/webp,image/avif,.zip,application/zip"
           className="hidden"
           onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onImportSwatch(f);
+            void handleImportFiles(e.target.files);
             e.target.value = '';
           }}
         />
@@ -398,11 +436,12 @@ export function LibraryView({
               </button>
               <button
                 type="button"
+                disabled={isImportingMaterial}
                 onClick={() => importInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9]"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#fafaf9] disabled:opacity-50"
               >
                 <Upload className="h-3.5 w-3.5 text-[#5c5c58]" strokeWidth={1.6} />
-                {t.library.importSwatch}
+                {isImportingMaterial ? t.library.importingMaterial : t.library.importMaterial}
               </button>
               <button
                 type="button"
@@ -417,11 +456,11 @@ export function LibraryView({
           <input
             ref={importInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/avif"
+            multiple
+            accept="image/jpeg,image/png,image/webp,image/avif,.zip,application/zip"
             className="hidden"
             onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) onImportSwatch(f);
+              void handleImportFiles(e.target.files);
               e.target.value = '';
             }}
           />

@@ -21,7 +21,7 @@ import { exportAllLibraryToZip, importLibraryArchiveZip } from './lib/libraryArc
 import { useLibrarySync } from './lib/sync/syncManager';
 import { generateNewMaterial, iterateMaterialVersion } from './lib/nanoBananaClient';
 import { fetchServerConfig, loadSettings, saveSettings } from './lib/settings';
-import { importExistingSwatch } from './lib/sourceIngest';
+import { importMaterialFile } from './lib/sourceIngest';
 import type {
   MaterialRecord,
   MaterialSummary,
@@ -223,13 +223,22 @@ export function App() {
     await refreshData();
   };
 
-  const handleImportSwatch = async (file: File) => {
-    try {
-      await importExistingSwatch(file);
-      await refreshData();
-    } catch {
-      // Silently ignore invalid image files
+  const handleImportMaterials = async (
+    files: File[]
+  ): Promise<{ count: number; mapCount: number }> => {
+    let totalCount = 0;
+    let totalMaps = 0;
+    for (const file of files) {
+      const results = await importMaterialFile(file);
+      totalCount += results.length;
+      for (const r of results) {
+        totalMaps += r.importedMapTypes.length;
+      }
     }
+    if (totalCount > 0) {
+      await refreshData();
+    }
+    return { count: totalCount, mapCount: totalMaps };
   };
 
   const handleContinueMaterialInPicker = async (materialId: string) => {
@@ -346,7 +355,7 @@ export function App() {
             onDuplicateMaterial={handleDuplicateMaterial}
             onToggleFavorite={handleToggleFavorite}
             onDeleteMaterial={handleDeleteMaterial}
-            onImportSwatch={(file) => void handleImportSwatch(file)}
+            onImportMaterials={handleImportMaterials}
             onExportSelected={(selected) => exportSelectedMaterialsZip(selected)}
             onGoToCreate={() => setActiveTab('create')}
             onOpenSourceInCreate={handleOpenSourceInCreate}

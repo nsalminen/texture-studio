@@ -4,8 +4,10 @@ import { useI18n } from '../../i18n/I18nContext';
 import type { PbrResolutionMode } from '../../lib/textureResampler';
 import { cmToUnit, formatPhysicalScale, unitToCm } from '../../lib/units';
 import type {
+  AiPbrMapType,
   MaterialMetadata,
   MaterialRecord,
+  PbrMapOrigins,
   PbrMapRefs,
   PbrMapType,
 } from '../../types/material';
@@ -14,15 +16,17 @@ import { PbrMapsSection } from './PbrMapsSection';
 
 interface MaterialMapsPanelProps {
   material: MaterialRecord;
+  versionId: string;
   preferredUnit: MeasurementUnit;
   diffuseWidth: number;
   diffuseHeight: number;
   pbrMaps?: PbrMapRefs;
+  pbrMapOrigins?: PbrMapOrigins;
   hasApiKey: boolean;
   isGeneratingPbr: boolean;
-  pbrStatuses: Partial<Record<PbrMapType, 'generating' | 'done' | 'error'>>;
+  pbrStatuses: Partial<Record<AiPbrMapType, 'generating' | 'done' | 'error'>>;
   pbrError: string | null;
-  onGeneratePbrMaps: (mapTypes: PbrMapType[], resolutionMode: PbrResolutionMode) => void;
+  onGeneratePbrMaps: (mapTypes: AiPbrMapType[], resolutionMode: PbrResolutionMode) => void;
   onInspectPbrChannel: (channel: PbrMapType) => void;
   onOpenSettings: () => void;
   onUpdate: (patch: { metadata?: MaterialMetadata }) => Promise<void>;
@@ -30,10 +34,12 @@ interface MaterialMapsPanelProps {
 
 export function MaterialMapsPanel({
   material,
+  versionId,
   preferredUnit,
   diffuseWidth,
   diffuseHeight,
   pbrMaps,
+  pbrMapOrigins,
   hasApiKey,
   isGeneratingPbr,
   pbrStatuses,
@@ -77,9 +83,11 @@ export function MaterialMapsPanel({
 
   return (
     <div className="space-y-4">
-      {/* On-Demand PBR Maps Suite (Normal, Roughness, Height) */}
+      {/* On-Demand PBR Maps Suite (Normal, Roughness, Height + Imported Extras) */}
       <PbrMapsSection
+        versionId={versionId}
         pbrMaps={pbrMaps}
+        pbrMapOrigins={pbrMapOrigins}
         diffuseWidth={diffuseWidth}
         diffuseHeight={diffuseHeight}
         hasApiKey={hasApiKey}

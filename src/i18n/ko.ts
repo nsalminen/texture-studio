@@ -187,7 +187,17 @@ export const koMessages: Messages = {
     emptyTitle: '아직 저장된 재질이 없습니다',
     emptyBody: '레퍼런스 사진에서 표면을 추출해 나만의 재질 라이브러리를 구성해 보세요.',
     sampleFirst: '첫 표면 추출하기',
-    importSwatch: '스와치 가져오기',
+    importMaterial: '재질 가져오기',
+    importingMaterial: '가져오는 중…',
+    importedMaterialNotice: (count, mapCount) => {
+      if (count === 1 && mapCount > 0) {
+        return `재질 1개 가져오기 완료 (포함된 PBR 맵 ${mapCount}개)`;
+      }
+      return `재질 ${count}개를 라이브러리에 추가했습니다`;
+    },
+    importBackupWrongPlace:
+      '전체 라이브러리 백업 파일입니다. 설정 → 라이브러리 백업에서 복원해 주세요.',
+    importInvalidMaterial: '선택한 파일에서 텍스처 맵을 읽지 못했습니다.',
     selectBtn: '선택',
     selectAllBtn: '전체 선택',
     deselectAllBtn: '선택 해제',
@@ -250,10 +260,8 @@ export const koMessages: Messages = {
     exportPngDesc: (w, h) => `무손실 ${w}×${h} · SketchUp / V-Ray / Enscape`,
     exportJpgTitle: '디퓨즈 맵 (.jpg)',
     exportJpgDesc: '가벼운 모델링용 고품질(95%) JPG',
-    exportSkmTitle: 'SketchUp 재질 (.skm)',
-    exportSkmDesc: '텍스처 + 실제 치수 XML + 썸네일 포함',
-    exportPbrZipTitle: 'PBR 재질 패키지 (.zip)',
-    exportPbrZipDesc: (mapsLabel) => `SketchUp .skm + ${mapsLabel} + V-Ray / Enscape 가이드`,
+    exportPbrZipTitle: '재질 패키지 (.zip)',
+    exportPbrZipDesc: (mapsLabel) => `${mapsLabel} + SketchUp / Enscape / V-Ray 가이드`,
     exportedNotice: (filename) => `${filename} 저장 완료`,
     preparingSwatch: '고해상도 스와치 준비 중…',
     generatingNext: '새 버전 생성 중…',
@@ -307,6 +315,9 @@ export const koMessages: Messages = {
     channelNormal: '노멀',
     channelRoughness: '거칠기',
     channelHeight: '하이트',
+    channelMetalness: '메탈릭',
+    channelAo: 'AO',
+    channelOpacity: '투명도',
     webglUnavailable: '이 브라우저에서는 WebGL을 사용할 수 없습니다.',
   },
   adjust: {
@@ -340,7 +351,7 @@ export const koMessages: Messages = {
     finish: '표면 마감',
     pattern: '패턴',
     physicalScaleTitle: '실제 타일 크기',
-    physicalScaleHint: 'SketchUp .skm에 자동 반영',
+    physicalScaleHint: '재질 패키지 (.zip)에 포함',
     copyScale: (readout) => `치수 복사 (${readout})`,
     copiedScale: (readout) => `${readout} 복사됨`,
     renderHintsTitle: 'V-Ray / Enscape 권장 값',
@@ -364,8 +375,13 @@ export const koMessages: Messages = {
     resolution1k: '1K',
     resolutionMatch: (tier) => `원본 맞춤 (${tier})`,
     readyBadge: '생성됨',
+    includedBadge: '포함됨',
     generatingBadge: '생성 중…',
-    generateBtn: (count) => `선택한 PBR 맵 ${count}개 생성`,
+    extraIncludedTitle: '추가 포함된 맵',
+    allowOverwriteIncluded: '포함된 맵 AI 덮어쓰기 허용',
+    predefinedLockedHint: '가져온 패키지에 포함된 PBR 맵은 실수로 덮어쓰지 않도록 보호됩니다.',
+    generateBtn: (count) =>
+      count === 0 ? 'PBR 맵 생성' : `선택한 PBR 맵 ${count}개 생성`,
     regenerateBtn: (count) => `선택한 ${count}개 다시 생성`,
     generatingStatus: 'PBR 맵 생성 중…',
     inspectChannelHint: '생성된 맵을 클릭하면 뷰포트에서 확인할 수 있습니다',

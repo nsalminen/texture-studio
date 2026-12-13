@@ -151,7 +151,11 @@ export interface Messages {
     emptyTitle: string;
     emptyBody: string;
     sampleFirst: string;
-    importSwatch: string;
+    importMaterial: string;
+    importingMaterial: string;
+    importedMaterialNotice: (count: number, mapCount: number) => string;
+    importBackupWrongPlace: string;
+    importInvalidMaterial: string;
     selectBtn: string;
     selectAllBtn: string;
     deselectAllBtn: string;
@@ -213,8 +217,6 @@ export interface Messages {
     exportPngDesc: (w: number, h: number) => string;
     exportJpgTitle: string;
     exportJpgDesc: string;
-    exportSkmTitle: string;
-    exportSkmDesc: string;
     exportPbrZipTitle: string;
     exportPbrZipDesc: (mapsLabel: string) => string;
     exportedNotice: (filename: string) => string;
@@ -268,6 +270,9 @@ export interface Messages {
     channelNormal: string;
     channelRoughness: string;
     channelHeight: string;
+    channelMetalness: string;
+    channelAo: string;
+    channelOpacity: string;
     webglUnavailable: string;
   };
   adjust: {
@@ -325,7 +330,11 @@ export interface Messages {
     resolution1k: string;
     resolutionMatch: (tier: '2K' | '4K') => string;
     readyBadge: string;
+    includedBadge: string;
     generatingBadge: string;
+    extraIncludedTitle: string;
+    allowOverwriteIncluded: string;
+    predefinedLockedHint: string;
     generateBtn: (count: number) => string;
     regenerateBtn: (count: number) => string;
     generatingStatus: string;

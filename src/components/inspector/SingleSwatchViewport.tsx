@@ -13,6 +13,9 @@ export interface PbrCanvasSet {
   normal?: HTMLCanvasElement | null;
   roughness?: HTMLCanvasElement | null;
   height?: HTMLCanvasElement | null;
+  metalness?: HTMLCanvasElement | null;
+  ao?: HTMLCanvasElement | null;
+  opacity?: HTMLCanvasElement | null;
 }
 
 interface SingleSwatchViewportProps {
@@ -57,16 +60,19 @@ export function SingleSwatchViewport({
       ? [{ id: 'roughness' as const, label: t.inspector.channelRoughness }]
       : []),
     ...(pbrCanvases?.height ? [{ id: 'height' as const, label: t.inspector.channelHeight }] : []),
+    ...(pbrCanvases?.metalness
+      ? [{ id: 'metalness' as const, label: t.inspector.channelMetalness }]
+      : []),
+    ...(pbrCanvases?.ao ? [{ id: 'ao' as const, label: t.inspector.channelAo }] : []),
+    ...(pbrCanvases?.opacity
+      ? [{ id: 'opacity' as const, label: t.inspector.channelOpacity }]
+      : []),
   ];
 
   const activeCanvas =
     activeChannel === 'diffuse'
       ? adjustedCanvas
-      : activeChannel === 'normal'
-        ? pbrCanvases?.normal ?? adjustedCanvas
-        : activeChannel === 'roughness'
-          ? pbrCanvases?.roughness ?? adjustedCanvas
-          : pbrCanvases?.height ?? adjustedCanvas;
+      : pbrCanvases?.[activeChannel] ?? adjustedCanvas;
 
   useEffect(() => {
     if (!hasChanges) setCompareSplit(false);

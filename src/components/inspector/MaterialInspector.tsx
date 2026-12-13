@@ -41,6 +41,7 @@ import type { PbrResolutionMode } from '../../lib/textureResampler';
 import {
   DEFAULT_ADJUSTMENTS,
   summarizeAdjustments,
+  type AiPbrMapType,
   type ImageAdjustments,
   type ImageBlobRecord,
   type MaterialMetadata,
@@ -106,7 +107,7 @@ export function MaterialInspector({
 
   const [isGeneratingPbr, setIsGeneratingPbr] = useState(false);
   const [pbrStatuses, setPbrStatuses] = useState<
-    Partial<Record<PbrMapType, 'generating' | 'done' | 'error'>>
+    Partial<Record<AiPbrMapType, 'generating' | 'done' | 'error'>>
   >({});
   const [pbrError, setPbrError] = useState<string | null>(null);
   const [swatchChannel, setSwatchChannel] = useState<SwatchChannel>('diffuse');
@@ -153,9 +154,12 @@ export function MaterialInspector({
       decodeMap(refs.normalBlobId),
       decodeMap(refs.roughnessBlobId),
       decodeMap(refs.heightBlobId),
-    ]).then(([normal, roughness, height]) => {
+      decodeMap(refs.metalnessBlobId),
+      decodeMap(refs.aoBlobId),
+      decodeMap(refs.opacityBlobId),
+    ]).then(([normal, roughness, height, metalness, ao, opacity]) => {
       if (cancelled) return;
-      setPbrCanvases({ normal, roughness, height });
+      setPbrCanvases({ normal, roughness, height, metalness, ao, opacity });
       setPbrTick((n) => n + 1);
     });
 
@@ -166,6 +170,9 @@ export function MaterialInspector({
     activeVersion.pbrMaps?.normalBlobId,
     activeVersion.pbrMaps?.roughnessBlobId,
     activeVersion.pbrMaps?.heightBlobId,
+    activeVersion.pbrMaps?.metalnessBlobId,
+    activeVersion.pbrMaps?.aoBlobId,
+    activeVersion.pbrMaps?.opacityBlobId,
   ]);
 
   useEffect(() => {
@@ -407,7 +414,7 @@ export function MaterialInspector({
   };
 
   const handleGeneratePbrMaps = async (
-    mapTypes: PbrMapType[],
+    mapTypes: AiPbrMapType[],
     resolutionMode: PbrResolutionMode = '1k'
   ) => {
     setIsGeneratingPbr(true);
@@ -444,12 +451,18 @@ export function MaterialInspector({
     ...(activeVersion.pbrMaps?.normalBlobId ? [t.inspector.channelNormal] : []),
     ...(activeVersion.pbrMaps?.roughnessBlobId ? [t.inspector.channelRoughness] : []),
     ...(activeVersion.pbrMaps?.heightBlobId ? [t.inspector.channelHeight] : []),
+    ...(activeVersion.pbrMaps?.metalnessBlobId ? [t.inspector.channelMetalness] : []),
+    ...(activeVersion.pbrMaps?.aoBlobId ? [t.inspector.channelAo] : []),
+    ...(activeVersion.pbrMaps?.opacityBlobId ? [t.inspector.channelOpacity] : []),
   ].join(' + ');
 
   const hasPbrMaps = Boolean(
     activeVersion.pbrMaps?.normalBlobId ||
       activeVersion.pbrMaps?.roughnessBlobId ||
-      activeVersion.pbrMaps?.heightBlobId
+      activeVersion.pbrMaps?.heightBlobId ||
+      activeVersion.pbrMaps?.metalnessBlobId ||
+      activeVersion.pbrMaps?.aoBlobId ||
+      activeVersion.pbrMaps?.opacityBlobId
   );
 
   const handleExport = async (format: ExportFormat) => {
@@ -582,6 +595,19 @@ export function MaterialInspector({
               <div className="absolute right-0 z-30 mt-1.5 w-64 overflow-hidden rounded-xl border border-[#eaeae7] bg-white p-1.5 shadow-lg">
                 <button
                   type="button"
+                  onClick={() => void handleExport('pbr-zip')}
+                  className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#fafaf9]"
+                >
+                  <span className="text-[12.5px] font-medium text-[#141414]">
+                    {t.inspector.exportPbrZipTitle}
+                  </span>
+                  <span className="text-[11px] text-[#8a8a84]">
+                    {t.inspector.exportPbrZipDesc(pbrExportSummary)}
+                  </span>
+                </button>
+                <div className="my-1 border-t border-[#f0f0ed]" />
+                <button
+                  type="button"
                   onClick={() => void handleExport('png')}
                   className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#fafaf9]"
                 >
@@ -605,31 +631,6 @@ export function MaterialInspector({
                   </span>
                   <span className="text-[11px] text-[#8a8a84]">{t.inspector.exportJpgDesc}</span>
                 </button>
-                <div className="my-1 border-t border-[#f0f0ed]" />
-                <button
-                  type="button"
-                  onClick={() => void handleExport('skm')}
-                  className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#fafaf9]"
-                >
-                  <span className="text-[12.5px] font-medium text-[#141414]">
-                    {t.inspector.exportSkmTitle}
-                  </span>
-                  <span className="text-[11px] text-[#8a8a84]">{t.inspector.exportSkmDesc}</span>
-                </button>
-                {hasPbrMaps && (
-                  <button
-                    type="button"
-                    onClick={() => void handleExport('pbr-zip')}
-                    className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#fafaf9]"
-                  >
-                    <span className="text-[12.5px] font-medium text-[#141414]">
-                      {t.inspector.exportPbrZipTitle}
-                    </span>
-                    <span className="text-[11px] text-[#8a8a84]">
-                      {t.inspector.exportPbrZipDesc(pbrExportSummary)}
-                    </span>
-                  </button>
-                )}
               </div>
             )}
           </div>
@@ -740,10 +741,12 @@ export function MaterialInspector({
             ) : inspectorTab === 'maps' ? (
               <MaterialMapsPanel
                 material={material}
+                versionId={activeVersion.id}
                 preferredUnit={settings.preferredUnit}
                 diffuseWidth={activeVersion.generationParams.width}
                 diffuseHeight={activeVersion.generationParams.height}
                 pbrMaps={activeVersion.pbrMaps}
+                pbrMapOrigins={activeVersion.pbrMapOrigins}
                 hasApiKey={hasApiKey}
                 isGeneratingPbr={isGeneratingPbr}
                 pbrStatuses={pbrStatuses}

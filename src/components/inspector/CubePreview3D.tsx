@@ -100,7 +100,14 @@ export function CubePreview3D({
 
   const hasNormalMap = Boolean(pbrCanvases?.normal);
   const hasHeightMap = Boolean(pbrCanvases?.height);
-  const hasAnyPbrMap = Boolean(hasNormalMap || pbrCanvases?.roughness || hasHeightMap);
+  const hasAnyPbrMap = Boolean(
+    hasNormalMap ||
+      pbrCanvases?.roughness ||
+      hasHeightMap ||
+      pbrCanvases?.metalness ||
+      pbrCanvases?.ao ||
+      pbrCanvases?.opacity
+  );
   const activeRelief: ReliefSource =
     hasNormalMap && hasHeightMap
       ? reliefSource
@@ -137,6 +144,9 @@ export function CubePreview3D({
     roughnessTex: THREE.CanvasTexture | null;
     bumpTex: THREE.CanvasTexture | null;
     displacementTex: THREE.CanvasTexture | null;
+    metalnessTex: THREE.CanvasTexture | null;
+    aoTex: THREE.CanvasTexture | null;
+    alphaTex: THREE.CanvasTexture | null;
     envRT: THREE.WebGLRenderTarget | null;
     ambient: THREE.AmbientLight;
     keyLight: THREE.DirectionalLight;
@@ -239,6 +249,7 @@ export function CubePreview3D({
     });
 
     const cubeGeo = new THREE.BoxGeometry(1.75, 1.75, 1.75);
+    cubeGeo.setAttribute('uv2', cubeGeo.attributes.uv);
     const mesh = new THREE.Mesh(cubeGeo, material);
     mesh.castShadow = true;
     // Convex studio sample never needs self-shadowing (prevents normal-mapped shadow acne)
@@ -265,6 +276,9 @@ export function CubePreview3D({
       roughnessTex: null,
       bumpTex: null,
       displacementTex: null,
+      metalnessTex: null,
+      aoTex: null,
+      alphaTex: null,
       envRT,
       ambient,
       keyLight,
@@ -359,6 +373,9 @@ export function CubePreview3D({
       sceneRef.current?.roughnessTex?.dispose();
       sceneRef.current?.bumpTex?.dispose();
       sceneRef.current?.displacementTex?.dispose();
+      sceneRef.current?.metalnessTex?.dispose();
+      sceneRef.current?.aoTex?.dispose();
+      sceneRef.current?.alphaTex?.dispose();
       sceneRef.current?.envRT?.dispose();
       mesh.geometry.dispose();
       material.dispose();
@@ -375,22 +392,28 @@ export function CubePreview3D({
     if (!state) return;
     state.mesh.geometry.dispose();
     if (geometryKind === 'cube') {
-      state.mesh.geometry = new THREE.BoxGeometry(1.75, 1.75, 1.75);
-      state.material.side = THREE.FrontSide;
+      const geo = new THREE.BoxGeometry(1.75, 1.75, 1.75);
+      geo.setAttribute('uv2', geo.attributes.uv);
+      state.mesh.geometry = geo;
+      state.material.side = pbrEnabled && pbrCanvases?.opacity ? THREE.DoubleSide : THREE.FrontSide;
       state.mesh.position.y = 0;
     } else if (geometryKind === 'sphere') {
       // High-density sphere prevents thin battens/beams from tenting into triangles during displacement
-      state.mesh.geometry = new THREE.SphereGeometry(1.18, 256, 160);
-      state.material.side = THREE.FrontSide;
+      const geo = new THREE.SphereGeometry(1.18, 256, 160);
+      geo.setAttribute('uv2', geo.attributes.uv);
+      state.mesh.geometry = geo;
+      state.material.side = pbrEnabled && pbrCanvases?.opacity ? THREE.DoubleSide : THREE.FrontSide;
       state.mesh.position.y = 0;
     } else {
       // High-density 384×384 wall plane keeps narrow vertical beams flat-topped & architectural
-      state.mesh.geometry = new THREE.PlaneGeometry(2.55, 1.95, 384, 384);
+      const geo = new THREE.PlaneGeometry(2.55, 1.95, 384, 384);
+      geo.setAttribute('uv2', geo.attributes.uv);
+      state.mesh.geometry = geo;
       state.material.side = THREE.DoubleSide;
       state.mesh.position.y = 0;
     }
     state.material.needsUpdate = true;
-  }, [geometryKind]);
+  }, [geometryKind, pbrEnabled, pbrCanvases?.opacity]);
 
   // Update lighting preset
   useEffect(() => {
@@ -415,6 +438,8 @@ export function CubePreview3D({
     if (!state) return;
     // When roughnessMap is active, Three.js multiplies material.roughness * roughnessMap
     const usingRoughnessMap = Boolean(pbrEnabled && pbrCanvases?.roughness);
+    const usingMetalnessMap = Boolean(pbrEnabled && pbrCanvases?.metalness);
+    const usingOpacityMap = Boolean(pbrEnabled && pbrCanvases?.opacity);
     const usingDisplacement = Boolean(
       pbrEnabled &&
         hasHeightMap &&
@@ -426,7 +451,15 @@ export function CubePreview3D({
     const dispScale = usingDisplacement ? 0.028 * clampedDepth * repeatDamping : 0;
 
     state.material.roughness = usingRoughnessMap ? 1.0 : roughness;
-    state.material.metalness = usingRoughnessMap ? 0.0 : roughness < 0.22 ? 0.12 : 0.02;
+    state.material.metalness = usingMetalnessMap
+      ? 1.0
+      : usingRoughnessMap
+        ? 0.0
+        : roughness < 0.22
+          ? 0.12
+          : 0.02;
+    state.material.alphaTest = usingOpacityMap ? 0.5 : 0;
+    state.material.aoMapIntensity = 0.75;
     state.material.normalScale.set(normalStrength, normalStrength);
     state.material.bumpScale = 0.035 * normalStrength;
     state.material.displacementScale = dispScale;
@@ -437,6 +470,8 @@ export function CubePreview3D({
     normalStrength,
     pbrEnabled,
     pbrCanvases?.roughness,
+    pbrCanvases?.metalness,
+    pbrCanvases?.opacity,
     hasHeightMap,
     geometryKind,
     activeRelief,
@@ -493,11 +528,17 @@ export function CubePreview3D({
       pbrCanvases?.height,
       useDisplacement
     );
+    state.metalnessTex = bindLinearMap(state.metalnessTex, pbrCanvases?.metalness, pbrEnabled);
+    state.aoTex = bindLinearMap(state.aoTex, pbrCanvases?.ao, pbrEnabled);
+    state.alphaTex = bindLinearMap(state.alphaTex, pbrCanvases?.opacity, pbrEnabled);
 
     state.material.normalMap = state.normalTex;
     state.material.roughnessMap = state.roughnessTex;
     state.material.bumpMap = state.bumpTex;
     state.material.displacementMap = state.displacementTex;
+    state.material.metalnessMap = state.metalnessTex;
+    state.material.aoMap = state.aoTex;
+    state.material.alphaMap = state.alphaTex;
     state.material.needsUpdate = true;
   }, [
     pbrCanvases,
