@@ -160,6 +160,8 @@ export interface Messages {
     dropOverlaySubtitle: string;
     pbrBadge: string;
     pbrMapsTooltip: (n: number) => string;
+    pbrOnly: string;
+    slabBadge: string;
     selectBtn: string;
     selectAllBtn: string;
     deselectAllBtn: string;

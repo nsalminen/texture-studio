@@ -1,4 +1,4 @@
-import { FolderKanban, Grid3X3, Search, Star, X } from 'lucide-react';
+import { FolderKanban, Layers, Search, Star, X } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import {
   COLOR_FAMILIES,
@@ -15,7 +15,7 @@ export interface LibraryFilters {
   query: string;
   category: MaterialCategory | 'ALL';
   colorFamily: ColorFamily | 'ALL';
-  seamlessOnly: boolean;
+  pbrOnly: boolean;
   favoritesOnly: boolean;
   groupBySource: boolean;
   sortBy: LibrarySortOption;
@@ -25,7 +25,7 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
   query: '',
   category: 'ALL',
   colorFamily: 'ALL',
-  seamlessOnly: false,
+  pbrOnly: false,
   favoritesOnly: false,
   groupBySource: false,
   sortBy: 'updated',
@@ -64,7 +64,7 @@ export function LibraryFilterBar({ filters, onChange, allItems }: LibraryFilterB
     filters.query.trim().length > 0 ||
     filters.category !== 'ALL' ||
     filters.colorFamily !== 'ALL' ||
-    filters.seamlessOnly ||
+    filters.pbrOnly ||
     filters.favoritesOnly;
 
   return (
@@ -98,15 +98,15 @@ export function LibraryFilterBar({ filters, onChange, allItems }: LibraryFilterB
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onChange({ ...filters, seamlessOnly: !filters.seamlessOnly })}
+            onClick={() => onChange({ ...filters, pbrOnly: !filters.pbrOnly })}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
-              filters.seamlessOnly
+              filters.pbrOnly
                 ? 'border-[#141414] bg-[#141414] text-white'
                 : 'border-[#eaeae7] bg-white text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
             }`}
           >
-            <Grid3X3 className="h-3.5 w-3.5" strokeWidth={1.6} />
-            {t.library.seamlessOnly}
+            <Layers className="h-3.5 w-3.5" strokeWidth={1.6} />
+            {t.library.pbrOnly}
           </button>
 
           <button

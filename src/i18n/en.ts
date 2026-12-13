@@ -206,6 +206,8 @@ export const enMessages: Messages = {
     dropOverlaySubtitle: 'Supports ambientCG, Poly Haven, Poliigon, and Texture Studio packs',
     pbrBadge: 'PBR',
     pbrMapsTooltip: (n) => `${n} PBR ${n === 1 ? 'map' : 'maps'} attached`,
+    pbrOnly: 'PBR',
+    slabBadge: 'Slab',
     selectBtn: 'Select',
     selectAllBtn: 'Select All',
     deselectAllBtn: 'Deselect All',

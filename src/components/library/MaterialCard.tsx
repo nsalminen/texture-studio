@@ -115,9 +115,9 @@ export function MaterialCard({
             </span>
           ) : (
             <>
-              {activeVersion.generationParams.seamless && (
-                <span className="rounded-full bg-white/92 px-2 py-0.5 text-[10px] font-medium text-[#141414] shadow-xs backdrop-blur-xs">
-                  {t.generate.seamlessBadge}
+              {!activeVersion.generationParams.seamless && (
+                <span className="rounded-full bg-white/92 px-2 py-0.5 text-[10px] font-medium text-[#5c5c58] shadow-xs backdrop-blur-xs">
+                  {t.library.slabBadge}
                 </span>
               )}
               {versionCount > 1 && (

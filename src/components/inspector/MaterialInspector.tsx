@@ -670,9 +670,9 @@ export function MaterialInspector({
               <span className="shrink-0 rounded bg-[#141414] px-1.5 py-0.5 text-[10px] font-medium text-white tabular-nums">
                 v{activeVersion.versionNumber}
               </span>
-              {activeVersion.generationParams.seamless && (
+              {!activeVersion.generationParams.seamless && (
                 <span className="hidden shrink-0 rounded-full bg-[#f4f4f2] px-2 py-0.5 text-[10px] font-medium text-[#5c5c58] xl:inline">
-                  {t.generate.seamlessBadge}
+                  {t.library.slabBadge}
                 </span>
               )}
             </div>

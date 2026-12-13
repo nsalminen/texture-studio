@@ -14,7 +14,7 @@ import type { Messages } from '../../i18n/types';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { PbrZipImportError } from '../../lib/pbrZipImport';
 import type { LibrarySyncController } from '../../lib/sync/syncManager';
-import type { MaterialSummary } from '../../types/material';
+import { getPbrMapBlobIds, type MaterialSummary } from '../../types/material';
 import type { MeasurementUnit } from '../../types/settings';
 import {
   DEFAULT_LIBRARY_FILTERS,
@@ -159,7 +159,7 @@ export function LibraryView({
       ) {
         return false;
       }
-      if (filters.seamlessOnly && !item.activeVersion.generationParams.seamless) {
+      if (filters.pbrOnly && getPbrMapBlobIds(item.activeVersion.pbrMaps).length === 0) {
         return false;
       }
       if (filters.favoritesOnly && !item.material.favorite) {

@@ -202,6 +202,8 @@ export const koMessages: Messages = {
     dropOverlaySubtitle: 'ambientCG, Poly Haven, Poliigon 및 Texture Studio 패키지 지원',
     pbrBadge: 'PBR',
     pbrMapsTooltip: (n) => `PBR 맵 ${n}개 포함`,
+    pbrOnly: 'PBR',
+    slabBadge: '슬랩',
     selectBtn: '선택',
     selectAllBtn: '전체 선택',
     deselectAllBtn: '선택 해제',
