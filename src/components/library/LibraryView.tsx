@@ -5,6 +5,7 @@ import {
   FolderSync,
   PlusSquare,
   RefreshCw,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ interface LibraryViewProps {
   onDuplicateMaterial: (materialId: string) => void;
   onToggleFavorite: (materialId: string, favorite: boolean) => void;
   onDeleteMaterial: (materialId: string) => void;
+  onDeleteMaterials: (materialIds: string[]) => Promise<void>;
   onImportMaterials: (files: File[]) => Promise<{ count: number; mapCount: number }>;
   onExportSelected: (summaries: MaterialSummary[]) => Promise<{ filename: string; count: number }>;
   onGoToCreate: () => void;
@@ -70,6 +72,7 @@ export function LibraryView({
   onDuplicateMaterial,
   onToggleFavorite,
   onDeleteMaterial,
+  onDeleteMaterials,
   onImportMaterials,
   onExportSelected,
   onGoToCreate,
@@ -78,10 +81,14 @@ export function LibraryView({
   const { t } = useI18n();
   const [filters, setFilters] = useState<LibraryFilters>(DEFAULT_LIBRARY_FILTERS);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
+  const [isDeletingSelected, setIsDeletingSelected] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [isExportingSelected, setIsExportingSelected] = useState(false);
   const [isImportingMaterial, setIsImportingMaterial] = useState(false);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const dragDepthRef = useRef(0);
   const [exportNotice, setExportNotice] = useState<{
     kind: 'success' | 'error';
     text: string;
@@ -214,6 +221,50 @@ export function LibraryView({
     }
   };
 
+  const hasDraggedFiles = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer?.types ?? []).includes('Files');
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDraggingFiles(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDraggingFiles(false);
+    }
+  };
+
+  const handleDropFiles = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+    void handleImportFiles(e.dataTransfer.files);
+  };
+
+  const renderDropOverlay = () =>
+    isDraggingFiles ? (
+      <div className="pointer-events-none fixed inset-4 z-40 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#141414] bg-white/92 p-8 text-center shadow-xl backdrop-blur-xs">
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#eaeae7] bg-[#fafaf9] text-[#141414]">
+          <Upload className="h-5 w-5" strokeWidth={1.6} />
+        </div>
+        <p className="mt-3 text-[15px] font-medium text-[#141414]">{t.library.dropOverlayTitle}</p>
+        <p className="mt-1 text-[12px] text-[#5c5c58]">{t.library.dropOverlaySubtitle}</p>
+      </div>
+    ) : null;
+
   const renderSyncPill = () => {
     const { status, folderName } = sync.state;
     if (status === 'disconnected') return null;
@@ -266,7 +317,14 @@ export function LibraryView({
 
   if (items.length === 0) {
     return (
-      <section className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-[#eaeae7] bg-[#fafaf9] p-10 text-center">
+      <section
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDropFiles}
+        className="relative flex flex-1 flex-col items-center justify-center rounded-2xl border border-[#eaeae7] bg-[#fafaf9] p-10 text-center"
+      >
+        {renderDropOverlay()}
         <p className="text-[10.5px] font-medium tracking-[0.08em] text-[#8a8a84] uppercase">
           {t.library.eyebrow}
         </p>
@@ -359,8 +417,31 @@ export function LibraryView({
     }
   };
 
+  const handleConfirmBatchDelete = async () => {
+    if (isDeletingSelected || selectedSummaries.length === 0) return;
+    const idsToDelete = selectedSummaries.map((s) => s.material.id);
+    setIsDeletingSelected(true);
+    try {
+      await onDeleteMaterials(idsToDelete);
+      setConfirmBatchDelete(false);
+      exitSelectionMode();
+      showNotice('success', t.library.deletedSelectedNotice(idsToDelete.length));
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Delete failed.');
+    } finally {
+      setIsDeletingSelected(false);
+    }
+  };
+
   return (
-    <div className="flex flex-1 flex-col gap-4">
+    <div
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDropFiles}
+      className="relative flex flex-1 flex-col gap-4"
+    >
+      {renderDropOverlay()}
       {/* Top Library Header & Storage Efficiency Bar */}
       <div className="flex flex-wrap items-end justify-between gap-2.5">
         <div>
@@ -414,6 +495,15 @@ export function LibraryView({
                 {isExportingSelected
                   ? t.library.exportingSelected
                   : t.library.exportSelectedBtn(selectedSummaries.length)}
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingSelected || selectedSummaries.length === 0}
+                onClick={() => setConfirmBatchDelete(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#eaeae7] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#5c5c58] transition-colors hover:border-red-300 hover:bg-red-50/60 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                {t.library.deleteSelectedBtn(selectedSummaries.length)}
               </button>
               <button
                 type="button"
@@ -593,6 +683,47 @@ export function LibraryView({
                   setPendingDeleteId(null);
                 }}
                 className="rounded-lg bg-red-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-red-700"
+              >
+                {t.library.delete}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Minimal Batch Delete Confirmation Modal */}
+      {confirmBatchDelete && selectedSummaries.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px]"
+          onClick={() => {
+            if (!isDeletingSelected) setConfirmBatchDelete(false);
+          }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full max-w-sm rounded-xl border border-[#eaeae7] bg-white p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[14.5px] font-medium text-[#141414]">
+              {t.library.batchDeleteModalTitle(selectedSummaries.length)}
+            </h3>
+            <p className="mt-1.5 text-[12px] leading-relaxed text-[#5c5c58]">
+              {t.library.batchDeleteModalBody(selectedSummaries.length)}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isDeletingSelected}
+                onClick={() => setConfirmBatchDelete(false)}
+                className="rounded-lg border border-[#eaeae7] px-3 py-1.5 text-[12px] font-medium text-[#5c5c58] hover:text-[#141414] disabled:opacity-45"
+              >
+                {t.library.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingSelected}
+                onClick={() => void handleConfirmBatchDelete()}
+                className="rounded-lg bg-red-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-red-700 disabled:opacity-50"
               >
                 {t.library.delete}
               </button>

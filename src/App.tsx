@@ -5,7 +5,7 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { GenerationPanel } from './components/create/GenerationPanel';
 import { SourceDropzone } from './components/create/SourceDropzone';
 import { SurfacePickerCanvas } from './components/create/SurfacePickerCanvas';
-import { MaterialInspector } from './components/inspector/MaterialInspector';
+import { MaterialInspector, type ViewportMode } from './components/inspector/MaterialInspector';
 import { LibraryView } from './components/library/LibraryView';
 import { revokeImageBlobUrls, revokeSourceImageUrls } from './lib/blobUrlManager';
 import {
@@ -49,6 +49,7 @@ export function App() {
     null
   );
   const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(null);
+  const [inspectorInitialMode, setInspectorInitialMode] = useState<ViewportMode>('swatch');
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
@@ -233,6 +234,27 @@ export function App() {
     await refreshData();
   };
 
+  const handleDeleteMaterials = async (materialIds: string[]) => {
+    const idSet = new Set(materialIds);
+    for (const id of materialIds) {
+      const { deletedBlobIds, deletedSourceImageId } = await deleteMaterial(id);
+      for (const blobId of deletedBlobIds) {
+        revokeImageBlobUrls(blobId);
+      }
+      if (deletedSourceImageId) {
+        revokeSourceImageUrls(deletedSourceImageId);
+      }
+    }
+    if (selectedMaterialId && idSet.has(selectedMaterialId)) {
+      setSelectedMaterialId(null);
+    }
+    if (activeCreatedMaterial && idSet.has(activeCreatedMaterial.id)) {
+      setActiveCreatedMaterial(null);
+      setActiveCreatedVersion(null);
+    }
+    await refreshData();
+  };
+
   const handleImportMaterials = async (
     files: File[]
   ): Promise<{ count: number; mapCount: number }> => {
@@ -265,7 +287,8 @@ export function App() {
     setActiveTab('create');
   };
 
-  const handleOpenInspector = (materialId: string) => {
+  const handleOpenInspector = (materialId: string, initialMode: ViewportMode = 'swatch') => {
+    setInspectorInitialMode(initialMode);
     setSelectedMaterialId(materialId);
     setActiveTab('library');
   };
@@ -327,7 +350,7 @@ export function App() {
                   setActiveCreatedVersion(null);
                   setGenerationError(null);
                 }}
-                onOpenInspector={handleOpenInspector}
+                onOpenInspector={(id) => handleOpenInspector(id, 'cube3d')}
                 onOpenSettings={() => setSettingsOpen(true)}
               />
             </div>
@@ -341,16 +364,22 @@ export function App() {
           )
         ) : selectedSummary ? (
           <MaterialInspector
+            key={selectedSummary.material.id}
             summary={selectedSummary}
+            initialViewportMode={inspectorInitialMode}
             settings={settings}
             hasServerApiKey={hasServerApiKey}
             onBack={() => setSelectedMaterialId(null)}
             onDuplicate={async (id) => {
               const { material } = await duplicateMaterial(id);
               await refreshData();
+              setInspectorInitialMode('swatch');
               setSelectedMaterialId(material.id);
             }}
-            onOpenMaterial={(id) => setSelectedMaterialId(id)}
+            onOpenMaterial={(id) => {
+              setInspectorInitialMode('swatch');
+              setSelectedMaterialId(id);
+            }}
             onToggleFavorite={handleToggleFavorite}
             onContinueInPicker={(id) => void handleContinueMaterialInPicker(id)}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -361,10 +390,11 @@ export function App() {
             items={materialSummaries}
             preferredUnit={settings.preferredUnit}
             sync={librarySync}
-            onSelectMaterial={handleOpenInspector}
+            onSelectMaterial={(id) => handleOpenInspector(id, 'swatch')}
             onDuplicateMaterial={handleDuplicateMaterial}
             onToggleFavorite={handleToggleFavorite}
             onDeleteMaterial={handleDeleteMaterial}
+            onDeleteMaterials={handleDeleteMaterials}
             onImportMaterials={handleImportMaterials}
             onExportSelected={(selected) => exportSelectedMaterialsZip(selected)}
             onGoToCreate={() => setActiveTab('create')}

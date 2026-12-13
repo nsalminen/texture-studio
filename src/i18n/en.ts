@@ -202,6 +202,10 @@ export const enMessages: Messages = {
     importBackupWrongPlace:
       'That looks like a full library backup — import it in Settings → Library Backup.',
     importInvalidMaterial: 'Could not read texture maps from the selected file.',
+    dropOverlayTitle: 'Drop PBR packs (.zip) or texture images to import',
+    dropOverlaySubtitle: 'Supports ambientCG, Poly Haven, Poliigon, and Texture Studio packs',
+    pbrBadge: 'PBR',
+    pbrMapsTooltip: (n) => `${n} PBR ${n === 1 ? 'map' : 'maps'} attached`,
     selectBtn: 'Select',
     selectAllBtn: 'Select All',
     deselectAllBtn: 'Deselect All',
@@ -210,6 +214,14 @@ export const enMessages: Messages = {
     exportingSelected: 'Exporting…',
     exportedSelectedNotice: (n) =>
       `Exported ${n} ${n === 1 ? 'material' : 'materials'} (.zip)`,
+    deleteSelectedBtn: (n) => (n > 0 ? `Delete (${n})` : 'Delete'),
+    deletedSelectedNotice: (n) =>
+      `Deleted ${n} ${n === 1 ? 'material' : 'materials'}`,
+    batchDeleteModalTitle: (n) => `Delete ${n} ${n === 1 ? 'material' : 'materials'}?`,
+    batchDeleteModalBody: (n) =>
+      `Removes ${n} selected ${
+        n === 1 ? 'material' : 'materials'
+      } and their versions from your library. Shared reference photos used by other materials won’t be affected.`,
     doneSelectingBtn: 'Done',
     newMaterial: 'New Material',
     materialCount: (n) => `${n} ${n === 1 ? 'Material' : 'Materials'}`,
@@ -271,6 +283,8 @@ export const enMessages: Messages = {
     exportPbrZipDesc: (mapsLabel) => `${mapsLabel} + SketchUp / Enscape / V-Ray setup`,
     exportedNotice: (filename) => `Exported ${filename}`,
     preparingSwatch: 'Preparing diffuse swatch…',
+    loading3dStage: 'Loading 3D studio preview…',
+    unsavedAdjustmentsTooltip: 'Unsaved tone adjustments',
     generatingNext: 'Generating next version…',
     sidebarAdjust: 'Adjust',
     sidebarMaps: 'Maps',

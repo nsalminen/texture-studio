@@ -36,7 +36,7 @@ interface CubePreview3DProps {
 const GEOMETRY_ORBITS: Record<PreviewGeometry, { theta: number; phi: number; radius: number }> = {
   cube: { theta: 0.68, phi: 1.14, radius: 4.95 },
   wall: { theta: 0.24, phi: 1.44, radius: 4.55 },
-  floor: { theta: 0.42, phi: 0.72, radius: 5.15 },
+  floor: { theta: 0.42, phi: 0.72, radius: 5.55 },
   sphere: { theta: 0.68, phi: 1.14, radius: 4.85 },
 };
 
@@ -469,9 +469,9 @@ export function CubePreview3D({
       state.shadowPlane.visible = true;
     } else if (geometryKind === 'floor') {
       // High-density horizontal 384×384 floor slab viewed from a natural standing angle
-      state.mesh.geometry = new THREE.PlaneGeometry(2.85, 2.85, 384, 384);
+      state.mesh.geometry = new THREE.PlaneGeometry(2.55, 2.55, 384, 384);
       state.mesh.rotation.set(-Math.PI / 2, 0, 0);
-      state.mesh.position.set(0, -0.08, 0);
+      state.mesh.position.set(0, 0.08, 0);
       state.shadowPlane.visible = false;
     } else {
       // High-density sphere prevents thin battens/beams from tenting into triangles during displacement

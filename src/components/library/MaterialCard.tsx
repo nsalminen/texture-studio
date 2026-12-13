@@ -1,10 +1,14 @@
 import { useState } from 'react';
-import { Check, Copy, Grid3X3, Image as ImageIcon, Star, Trash2 } from 'lucide-react';
+import { Check, Copy, Grid3X3, Image as ImageIcon, Layers, Star, Trash2 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { adjustmentsToPreviewCssFilter } from '../../lib/imageAdjustments';
 import { formatPhysicalScale } from '../../lib/units';
-import { areAdjustmentsDefault, type MaterialSummary } from '../../types/material';
+import {
+  areAdjustmentsDefault,
+  getPbrMapBlobIds,
+  type MaterialSummary,
+} from '../../types/material';
 import type { MeasurementUnit } from '../../types/settings';
 
 interface MaterialCardProps {
@@ -40,6 +44,7 @@ export function MaterialCard({
 
   const filterCss = adjustmentsToPreviewCssFilter(activeVersion.adjustments);
   const primaryHex = material.metadata.dominantHexes[0] ?? '#D6D3CD';
+  const pbrCount = getPbrMapBlobIds(activeVersion.pbrMaps).length;
 
   const handleCardClick = () => {
     if (selectionMode && onToggleSelect) {
@@ -207,8 +212,8 @@ export function MaterialCard({
           </div>
         </div>
 
-        <div className="flex items-center justify-between border-t border-[#f2f2ef] pt-1.5 text-[10.5px] text-[#8a8a84] tabular-nums">
-          <span>
+        <div className="flex items-center justify-between gap-1.5 border-t border-[#f2f2ef] pt-1.5 text-[10.5px] text-[#8a8a84] tabular-nums">
+          <span className="truncate">
             {activeVersion.generationParams.width}×{activeVersion.generationParams.height} ·{' '}
             {formatPhysicalScale(
               material.metadata.physicalScale.widthCm,
@@ -216,14 +221,25 @@ export function MaterialCard({
               preferredUnit
             )}
           </span>
-          {sourceImage && (
-            <span
-              className="inline-flex items-center gap-1 truncate"
-              title={t.library.sourceAttachedTooltip(sourceImage.label)}
-            >
-              <ImageIcon className="h-3 w-3 shrink-0" strokeWidth={1.6} />
-            </span>
-          )}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {pbrCount > 0 && (
+              <span
+                className="inline-flex items-center gap-0.5 rounded bg-[#f4f4f2] px-1.5 py-0.5 text-[9.5px] font-medium text-[#454542]"
+                title={t.library.pbrMapsTooltip(pbrCount)}
+              >
+                <Layers className="h-2.5 w-2.5 shrink-0" strokeWidth={1.7} />
+                {t.library.pbrBadge}
+              </span>
+            )}
+            {sourceImage && (
+              <span
+                className="inline-flex items-center gap-1 truncate"
+                title={t.library.sourceAttachedTooltip(sourceImage.label)}
+              >
+                <ImageIcon className="h-3 w-3 shrink-0" strokeWidth={1.6} />
+              </span>
+            )}
+          </div>
         </div>
       </div>
     </article>

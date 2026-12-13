@@ -156,6 +156,10 @@ export interface Messages {
     importedMaterialNotice: (count: number, mapCount: number) => string;
     importBackupWrongPlace: string;
     importInvalidMaterial: string;
+    dropOverlayTitle: string;
+    dropOverlaySubtitle: string;
+    pbrBadge: string;
+    pbrMapsTooltip: (n: number) => string;
     selectBtn: string;
     selectAllBtn: string;
     deselectAllBtn: string;
@@ -163,6 +167,10 @@ export interface Messages {
     exportSelectedBtn: (n: number) => string;
     exportingSelected: string;
     exportedSelectedNotice: (n: number) => string;
+    deleteSelectedBtn: (n: number) => string;
+    deletedSelectedNotice: (n: number) => string;
+    batchDeleteModalTitle: (n: number) => string;
+    batchDeleteModalBody: (n: number) => string;
     doneSelectingBtn: string;
     newMaterial: string;
     materialCount: (n: number) => string;
@@ -221,6 +229,8 @@ export interface Messages {
     exportPbrZipDesc: (mapsLabel: string) => string;
     exportedNotice: (filename: string) => string;
     preparingSwatch: string;
+    loading3dStage: string;
+    unsavedAdjustmentsTooltip: string;
     generatingNext: string;
     sidebarAdjust: string;
     sidebarMaps: string;

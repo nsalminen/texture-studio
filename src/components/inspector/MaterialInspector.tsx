@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Box,
@@ -41,6 +41,7 @@ import { generatePbrMapsForVersion } from '../../lib/pbrGenerator';
 import type { PbrResolutionMode } from '../../lib/textureResampler';
 import {
   DEFAULT_ADJUSTMENTS,
+  areAdjustmentsEqual,
   finishToDefaultRoughness,
   getDefaultReliefAmount,
   getPbrMapBlobIds,
@@ -57,7 +58,6 @@ import {
 } from '../../types/material';
 import type { StudioSettings } from '../../types/settings';
 import { AdjustmentPanel } from './AdjustmentPanel';
-import { CubePreview3D } from './CubePreview3D';
 import { MaterialMapsPanel } from './MaterialMapsPanel';
 import { MaterialSpecPanel } from './MaterialSpecPanel';
 import {
@@ -68,11 +68,16 @@ import {
 import { TileCheckViewport } from './TileCheckViewport';
 import { VersionsSourcePanel } from './VersionsSourcePanel';
 
+const LazyCubePreview3D = lazy(() =>
+  import('./CubePreview3D').then((m) => ({ default: m.CubePreview3D }))
+);
+
 export type ViewportMode = 'swatch' | 'tile' | 'cube3d';
 export type InspectorTab = 'adjust' | 'maps' | 'details' | 'versions';
 
 interface MaterialInspectorProps {
   summary: MaterialSummary;
+  initialViewportMode?: ViewportMode;
   settings: StudioSettings;
   hasServerApiKey: boolean;
   onBack: () => void;
@@ -86,6 +91,7 @@ interface MaterialInspectorProps {
 
 export function MaterialInspector({
   summary,
+  initialViewportMode = 'swatch',
   settings,
   hasServerApiKey,
   onBack,
@@ -99,7 +105,7 @@ export function MaterialInspector({
   const { t } = useI18n();
   const { material, activeVersion, sourceImage } = summary;
 
-  const [viewportMode, setViewportMode] = useState<ViewportMode>('swatch');
+  const [viewportMode, setViewportMode] = useState<ViewportMode>(initialViewportMode);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('adjust');
 
   const [draftAdj, setDraftAdj] = useState<ImageAdjustments>({ ...activeVersion.adjustments });
@@ -598,6 +604,7 @@ export function MaterialInspector({
       activeVersion.pbrMaps?.aoBlobId ||
       activeVersion.pbrMaps?.opacityBlobId
   );
+  const hasUnsavedAdj = !areAdjustmentsEqual(draftAdj, activeVersion.adjustments);
 
   const handleExport = async (format: ExportFormat) => {
     if (!activeBlob) return;
@@ -818,18 +825,29 @@ export function MaterialInspector({
               onFlattenLighting={() => void handleFlattenLighting()}
             />
           ) : (
-            <CubePreview3D
-              adjustedCanvas={adjustedCanvasRef.current}
-              pbrCanvases={pbrCanvases}
-              pbrTick={pbrTick}
-              renderTick={renderTick}
-              physicalScale={material.metadata.physicalScale}
-              surfaceFinish={surfaceDraft}
-              pbrEnabled={pbrEnabled}
-              onTogglePbr={() => setPbrEnabled((v) => !v)}
-              showSurfaceShortcut={inspectorTab !== 'maps'}
-              onOpenSurfaceSettings={() => setInspectorTab('maps')}
-            />
+            <Suspense
+              fallback={
+                <div className="flex flex-1 items-center justify-center bg-[#f7f7f5] text-[12.5px] text-[#8a8a84]">
+                  <div className="flex items-center gap-2">
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#d4d4d0] border-t-[#141414]" />
+                    <span>{t.inspector.loading3dStage}</span>
+                  </div>
+                </div>
+              }
+            >
+              <LazyCubePreview3D
+                adjustedCanvas={adjustedCanvasRef.current}
+                pbrCanvases={pbrCanvases}
+                pbrTick={pbrTick}
+                renderTick={renderTick}
+                physicalScale={material.metadata.physicalScale}
+                surfaceFinish={surfaceDraft}
+                pbrEnabled={pbrEnabled}
+                onTogglePbr={() => setPbrEnabled((v) => !v)}
+                showSurfaceShortcut={inspectorTab !== 'maps'}
+                onOpenSurfaceSettings={() => setInspectorTab('maps')}
+              />
+            </Suspense>
           )}
 
           {exportNotice && (
@@ -853,21 +871,34 @@ export function MaterialInspector({
           <div className="grid shrink-0 grid-cols-4 border-b border-[#eaeae7] bg-[#f7f7f5] p-1">
             {(
               [
-                { id: 'adjust', label: t.inspector.sidebarAdjust, icon: SlidersHorizontal },
-                { id: 'maps', label: t.inspector.sidebarMaps, icon: Layers, dot: hasPbrMaps },
+                {
+                  id: 'adjust',
+                  label: t.inspector.sidebarAdjust,
+                  icon: SlidersHorizontal,
+                  dotColor: hasUnsavedAdj ? 'bg-amber-500' : undefined,
+                  dotTitle: hasUnsavedAdj ? t.inspector.unsavedAdjustmentsTooltip : undefined,
+                },
+                {
+                  id: 'maps',
+                  label: t.inspector.sidebarMaps,
+                  icon: Layers,
+                  dotColor: hasPbrMaps ? 'bg-emerald-500' : undefined,
+                },
                 { id: 'details', label: t.inspector.sidebarDetails, icon: Tag },
                 { id: 'versions', label: t.inspector.sidebarVersions, icon: History },
               ] as Array<{
                 id: InspectorTab;
                 label: string;
                 icon: typeof SlidersHorizontal;
-                dot?: boolean;
+                dotColor?: string;
+                dotTitle?: string;
               }>
-            ).map(({ id, label, icon: Icon, dot }) => (
+            ).map(({ id, label, icon: Icon, dotColor, dotTitle }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setInspectorTab(id)}
+                title={dotTitle}
                 className={`inline-flex items-center justify-center gap-1 rounded-md px-1 py-1.5 text-[11.5px] font-medium transition-colors ${
                   inspectorTab === id
                     ? 'bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
@@ -876,7 +907,7 @@ export function MaterialInspector({
               >
                 <Icon className="h-3 w-3 shrink-0" strokeWidth={1.6} />
                 <span className="truncate">{label}</span>
-                {dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />}
+                {dotColor && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`} />}
               </button>
             ))}
           </div>
