@@ -411,7 +411,7 @@ export function SettingsDialog({
                 {t.settings.unitLabel}
               </label>
               <div className="mt-1.5 grid grid-cols-3 rounded-lg border border-[#eaeae7] bg-[#f7f7f5] p-0.5">
-                {(['in', 'cm', 'mm'] as MeasurementUnit[]).map((unit) => (
+                {(['cm', 'mm', 'in'] as MeasurementUnit[]).map((unit) => (
                   <button
                     key={unit}
                     type="button"

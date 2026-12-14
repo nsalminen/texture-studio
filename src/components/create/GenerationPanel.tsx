@@ -122,6 +122,14 @@ export function GenerationPanel({
   }, [settings.defaultSize]);
 
   useEffect(() => {
+    if (!customAreaMode) {
+      setCustomAreaInput(
+        settings.preferredUnit === 'in' ? '48' : settings.preferredUnit === 'mm' ? '1200' : '120'
+      );
+    }
+  }, [settings.preferredUnit, customAreaMode]);
+
+  useEffect(() => {
     if (!activeVersion) {
       setActiveBlob(null);
       return;

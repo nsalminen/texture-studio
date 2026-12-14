@@ -1,4 +1,4 @@
-export type MeasurementUnit = 'in' | 'cm' | 'mm';
+export type MeasurementUnit = 'cm' | 'mm' | 'in';
 export type Locale = 'en' | 'ko';
 export type StudioThinkingLevel = 'minimal' | 'medium' | 'high';
 
@@ -72,7 +72,7 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   useCustomModel: false,
   defaultSize: 1024,
   defaultSeamless: true,
-  preferredUnit: 'in',
+  preferredUnit: 'cm',
   language: 'en',
   thinkingLevel: 'medium',
 };

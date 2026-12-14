@@ -75,6 +75,7 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
     expect(snapToResolutionTierPx(3072)).toBe(2048);
     expect(snapToResolutionTierPx(4096)).toBe(4096);
     expect(DEFAULT_STUDIO_SETTINGS.thinkingLevel).toBe('medium');
+    expect(DEFAULT_STUDIO_SETTINGS.preferredUnit).toBe('cm');
   });
 
   it('builds de-lit intrinsic albedo prompts with reflection removal and blue circular marker', () => {

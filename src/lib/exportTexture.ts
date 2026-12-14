@@ -81,9 +81,9 @@ function buildRenderSetupTxt(params: {
   const scaleLines = params.physicalScale
     ? [
         `Physical Tile Scale:`,
-        `  - Inches:      ${formatPhysicalScale(params.physicalScale.widthCm, params.physicalScale.heightCm, 'in')}`,
         `  - Centimeters: ${formatPhysicalScale(params.physicalScale.widthCm, params.physicalScale.heightCm, 'cm')}`,
         `  - Millimeters: ${formatPhysicalScale(params.physicalScale.widthCm, params.physicalScale.heightCm, 'mm')}`,
+        `  - Inches:      ${formatPhysicalScale(params.physicalScale.widthCm, params.physicalScale.heightCm, 'in')}`,
       ].join('\n')
     : '';
 

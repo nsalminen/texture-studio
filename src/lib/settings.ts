@@ -6,6 +6,7 @@ import {
 
 const SETTINGS_STORAGE_KEY = 'surface-studio.settings.v1';
 const NB3_MIGRATION_KEY = 'texture-studio.migrated-nb3';
+const METRIC_MIGRATION_KEY = 'texture-studio.migrated-metric-cm';
 
 export function loadSettings(): StudioSettings {
   try {
@@ -22,6 +23,20 @@ export function loadSettings(): StudioSettings {
       window.localStorage.setItem(NB3_MIGRATION_KEY, '1');
     }
 
+    // One-time migration: switch prior imperial default ('in') to metric ('cm')
+    let preferredUnit =
+      parsed.preferredUnit === 'cm' ||
+      parsed.preferredUnit === 'mm' ||
+      parsed.preferredUnit === 'in'
+        ? parsed.preferredUnit
+        : DEFAULT_STUDIO_SETTINGS.preferredUnit;
+    if (!window.localStorage.getItem(METRIC_MIGRATION_KEY)) {
+      if (preferredUnit === 'in') {
+        preferredUnit = 'cm';
+      }
+      window.localStorage.setItem(METRIC_MIGRATION_KEY, '1');
+    }
+
     const thinkingLevel =
       parsed.thinkingLevel === 'minimal' ||
       parsed.thinkingLevel === 'medium' ||
@@ -33,6 +48,7 @@ export function loadSettings(): StudioSettings {
       ...DEFAULT_STUDIO_SETTINGS,
       ...parsed,
       model,
+      preferredUnit,
       thinkingLevel,
       language: parsed.language === 'ko' ? 'ko' : 'en',
       defaultSize:

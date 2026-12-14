@@ -120,7 +120,7 @@ export function MaterialMapsPanel({
             <p className="mt-0.5 text-[10.5px] text-[#5c5c58]">{t.spec.physicalScaleHint}</p>
           </div>
           <div className="flex rounded-md border border-[#eaeae7] bg-white p-0.5">
-            {(['in', 'cm', 'mm'] as MeasurementUnit[]).map((u) => (
+            {(['cm', 'mm', 'in'] as MeasurementUnit[]).map((u) => (
               <button
                 key={u}
                 type="button"
