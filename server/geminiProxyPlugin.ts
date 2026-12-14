@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, ImageReferenceType, ThinkingLevel, type Part } from '@google/genai';
 import type { Plugin } from 'vite';
 import { loadEnv } from 'vite';
 
@@ -17,10 +17,11 @@ interface GenerateRequestBody {
   responseModalities?: Array<'TEXT' | 'IMAGE'>;
 }
 
-type AnnotatedInlinePart = {
-  inlineData: { mimeType: string; data: string };
-  imageMetadata?: { referenceType: 'BASE_IMAGE' | 'MASK' };
-};
+function toSdkReferenceType(ref?: 'BASE_IMAGE' | 'MASK'): ImageReferenceType | undefined {
+  if (ref === 'BASE_IMAGE') return ImageReferenceType.BASE_IMAGE;
+  if (ref === 'MASK') return ImageReferenceType.MASK;
+  return undefined;
+}
 
 function toSdkThinkingLevel(level?: 'minimal' | 'medium' | 'high'): ThinkingLevel | undefined {
   switch (level) {
@@ -137,17 +138,18 @@ function createApiMiddleware(envKey: string | undefined) {
           modelSupportsHardMask(body.model) &&
           (body.images ?? []).some((img) => Boolean(img.referenceType));
 
-        const buildContents = (includeMetadata: boolean): Array<{ text: string } | AnnotatedInlinePart> => {
-          const parts: Array<{ text: string } | AnnotatedInlinePart> = [];
+        const buildContents = (includeMetadata: boolean): Part[] => {
+          const parts: Part[] = [];
           for (const img of body.images ?? []) {
-            const part: AnnotatedInlinePart = {
+            const part: Part = {
               inlineData: {
                 mimeType: img.mimeType,
                 data: img.dataBase64,
               },
             };
-            if (includeMetadata && img.referenceType) {
-              part.imageMetadata = { referenceType: img.referenceType };
+            const sdkRef = includeMetadata ? toSdkReferenceType(img.referenceType) : undefined;
+            if (sdkRef) {
+              part.imageMetadata = { referenceType: sdkRef };
             }
             parts.push(part);
           }
@@ -175,9 +177,7 @@ function createApiMiddleware(envKey: string | undefined) {
             const aiBeta = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta' } });
             response = await aiBeta.models.generateContent({
               model: body.model,
-              contents: buildContents(true) as unknown as Parameters<
-                typeof aiBeta.models.generateContent
-              >[0]['contents'],
+              contents: buildContents(true),
               config: generateConfig,
             });
           } catch (err) {

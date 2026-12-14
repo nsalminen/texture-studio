@@ -132,6 +132,9 @@ export const koMessages: Messages = {
     missingKeyBody: '텍스처를 생성하려면 설정에서 Gemini API 키를 입력해 주세요.',
     openSettings: '설정 열기',
     sizeLabel: '해상도',
+    surfaceAreaLabel: '표면 면적',
+    surfaceAreaAuto: '자동',
+    surfaceAreaSquareLabel: '한 변',
     usePresets: '프리셋',
     customSize: '직접 입력',
     customTierBadge: (tier) => `${tier} 구간`,
@@ -302,9 +305,12 @@ export const koMessages: Messages = {
     seamMinor: '미세한 이음새 감지됨',
     seamVisible: '뚜렷한 이음새 감지됨',
     lightingUneven: '조명 편차 감지됨',
-    flattenLightingBtn: '조명 균일화',
+    autoEvenLightingBtn: '조명 균일화',
+    autoEvenLightingTitle:
+      '타일 경계와 면의 명암 편차를 즉시 균일하게 보정합니다 (로컬 즉시 적용)',
+    flattenLightingBtn: 'AI 조명 보정',
     flattenLightingTitle:
-      '패턴 구조를 유지한 채 타일 사분면의 밝기 편차를 Nano Banana로 균일하게 맞춥니다',
+      '패턴 구조를 유지한 채 남아 있는 그림자 편차를 Nano Banana로 균일하게 맞춥니다',
     orbitHint: '드래그하여 회전 · 스크롤 확대/축소',
     spinBtn: '자동 회전',
     resetCamera: '시점 초기화',
@@ -346,6 +352,10 @@ export const koMessages: Messages = {
     pbrResetNote: '새 버전에는 PBR 맵이 자동 복사되지 않습니다 (이전 버전 맵은 유지).',
     resetAll: '전체 초기화',
     description: '항목명을 더블클릭하면 초기화됩니다.',
+    rotateLabel: '회전',
+    rotateCcwTitle: '반시계 방향 90° 회전 (디퓨즈 · PBR 맵 함께 회전)',
+    rotateCwTitle: '시계 방향 90° 회전 (디퓨즈 · PBR 맵 함께 회전)',
+    rotate180Title: '180° 회전 (디퓨즈 · PBR 맵 함께 회전)',
     presetWarmer: '따뜻하게',
     presetCooler: '차갑게',
     presetLift: '톤 밝게',
@@ -356,6 +366,7 @@ export const koMessages: Messages = {
     contrast: '대비',
     warmth: '색온도',
     exposure: '노출',
+    evenLighting: '조명 균일화',
     cool: '차갑게',
     warm: '따뜻하게',
     doubleClickReset: '더블클릭하여 0으로 초기화',
@@ -363,6 +374,41 @@ export const koMessages: Messages = {
     saveNewVersion: '새 버전으로 저장',
     updateCurrent: '현재 버전에 덮어쓰기',
     revertUnsaved: '되돌리기',
+    toolExpand: '확장',
+    toolVariation: '변형',
+    refineQuickChips: [
+      {
+        label: '판재 패턴',
+        prompt:
+          'Convert this surface into realistic staggered architectural wood planks with subtle clean bevel joints',
+      },
+      {
+        label: '이음새 없는 원판',
+        prompt:
+          'Remove all plank joints and board seams so this becomes a single continuous natural material surface',
+      },
+      {
+        label: '기울기 보정',
+        prompt:
+          'Rectify perspective tilt and align all planks, grain, and tile joints strictly horizontal or vertical (0°/90°)',
+      },
+      {
+        label: '반사 제거',
+        prompt:
+          'Remove all environmental reflections, floor color bounce, and specular glaze glare for flat unlit albedo',
+      },
+    ],
+    expandHint:
+      '현재 재질의 비율과 스케일을 유지한 채 주변 표면 영역을 자연스럽게 확장합니다.',
+    expandNotePlaceholder: '선택 요청 (예: 다양한 나뭇결, 자연스러운 판재 배열)…',
+    expandBtn: (factor) => `표면 영역 ${factor}× 확장`,
+    variationHint:
+      '동일한 재질·색상·스케일을 유지하면서 완전히 새로운 나뭇결·패턴 변형을 생성합니다.',
+    variationNotePlaceholder: '선택 요청 (예: 옹이 줄이기, 차분한 결)…',
+    variationSaveAsLabel: '변형 저장 위치',
+    variationSaveVersion: '새 버전 추가',
+    variationSaveMaterial: '별도 재질 저장',
+    variationBtn: '새 변형 생성',
   },
   spec: {
     materialName: '재질 이름',
@@ -448,6 +494,9 @@ export const koMessages: Messages = {
     clickToSwitch: '클릭하여 전환',
     branchTooltip: (v) => `v${v}를 새 재질로 복제`,
     deleteTooltip: (v) => `v${v} 삭제`,
+    relatedTitle: (n) => `연결된 재질 · 변형 (${n})`,
+    relatedOriginalBadge: '원본',
+    relatedBranchBadge: '복제',
   },
   status: {
     preparingCues: '표면 샘플 정보 준비 중…',
@@ -462,6 +511,8 @@ export const koMessages: Messages = {
     upscaling: (tier) => `승인된 타일을 ${tier} 해상도로 업스케일 중…`,
     healingSeams: '하드 마스크 롤앤힐로 이음새 보정 중…',
     flatteningLighting: '타일 전체 조명 균일화 처리 중…',
+    expandingSurface: (factor) => `표면 영역 ${factor}× 확장 중…`,
+    generatingVariation: '동일 재질의 새 변형 생성 중…',
     updatingMetadata: '시맨틱 메타데이터 업데이트 중…',
     savingVersion: '새 버전 저장 중…',
   },
@@ -511,6 +562,8 @@ export const koMessages: Messages = {
       recolor: '색상 매칭',
       upscale: '업스케일',
       'heal-seams': '이음새 보정',
+      expand: '영역 확장',
+      variation: '변형 생성',
     },
     reflectivity: {
       Low: '낮음',

@@ -18,6 +18,166 @@ export interface SeamDiagnostics {
 }
 
 /**
+ * Fast O(W·H) 1D edge-clamped moving-average pass over a Float32Array plane.
+ * Clamping (rather than wrap-around) preserves true illumination estimates all the way
+ * to the borders so non-periodic sunlit/shaded ramps across opposing tile edges equalize cleanly.
+ */
+function clampedBoxBlurHorizontal(
+  src: Float32Array,
+  dst: Float32Array,
+  width: number,
+  height: number,
+  radius: number
+): void {
+  const r = Math.max(1, Math.min(radius, Math.floor((width - 1) / 2)));
+  const win = 2 * r + 1;
+  const inv = 1 / win;
+  const lastX = width - 1;
+
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    let sum = 0;
+    for (let k = -r; k <= r; k++) {
+      const sx = k < 0 ? 0 : k > lastX ? lastX : k;
+      sum += src[row + sx];
+    }
+    for (let x = 0; x < width; x++) {
+      dst[row + x] = sum * inv;
+      const addX = x + r + 1 > lastX ? lastX : x + r + 1;
+      const subX = x - r < 0 ? 0 : x - r;
+      sum += src[row + addX] - src[row + subX];
+    }
+  }
+}
+
+function clampedBoxBlurVertical(
+  src: Float32Array,
+  dst: Float32Array,
+  width: number,
+  height: number,
+  radius: number
+): void {
+  const r = Math.max(1, Math.min(radius, Math.floor((height - 1) / 2)));
+  const win = 2 * r + 1;
+  const inv = 1 / win;
+  const lastY = height - 1;
+
+  for (let x = 0; x < width; x++) {
+    let sum = 0;
+    for (let k = -r; k <= r; k++) {
+      const sy = k < 0 ? 0 : k > lastY ? lastY : k;
+      sum += src[sy * width + x];
+    }
+    for (let y = 0; y < height; y++) {
+      dst[y * width + x] = sum * inv;
+      const addY = y + r + 1 > lastY ? lastY : y + r + 1;
+      const subY = y - r < 0 ? 0 : y - r;
+      sum += src[addY * width + x] - src[subY * width + x];
+    }
+  }
+}
+
+/**
+ * Deterministic low-frequency luminance equalizer (inverse-lighting de-shade).
+ *
+ * Estimates the smooth illumination field via a 3-pass separable edge-clamped
+ * Gaussian approximation (radius ≈ 14% of tile short edge) and divides it out multiplicatively
+ * (`gain = clamp((meanL / lowL)^strength, 0.65, 1.55)`). Eliminates both interior light/shade
+ * streaks and opposing-edge brightness steps so all four borders equalize to the same mean
+ * luminance while preserving exact grain sharpness and hue.
+ */
+export function equalizeTileLightingRgba(
+  src: Uint8ClampedArray,
+  dst: Uint8ClampedArray,
+  width: number,
+  height: number,
+  strength: number
+): void {
+  const s = Math.max(0, Math.min(1, strength));
+  const count = width * height;
+  if (s <= 0.001 || width < 8 || height < 8 || count === 0) {
+    dst.set(src);
+    return;
+  }
+
+  const luma = new Float32Array(count);
+  let sumL = 0;
+  let sumX = 0;
+  let sumY = 0;
+  let sumXX = 0;
+  let sumYY = 0;
+  let sumXL = 0;
+  let sumYL = 0;
+  const cx = (width - 1) * 0.5;
+  const cy = (height - 1) * 0.5;
+
+  for (let y = 0; y < height; y++) {
+    const dy = y - cy;
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const dx = x - cx;
+      const i = row + x;
+      const p = i * 4;
+      const l = 0.2126 * src[p] + 0.7152 * src[p + 1] + 0.0722 * src[p + 2];
+      luma[i] = l;
+      sumL += l;
+      sumX += dx;
+      sumY += dy;
+      sumXX += dx * dx;
+      sumYY += dy * dy;
+      sumXL += dx * l;
+      sumYL += dy * l;
+    }
+  }
+  const meanL = Math.max(12, sumL / count);
+
+  // Stage 1: Exact centered least-squares 2D linear illumination plane (removes directional
+  // sun/window ramps with zero border bias, unlike pure blur near edges).
+  const slopeX = sumXX > 1e-6 ? (sumXL - (sumX * sumL) / count) / sumXX : 0;
+  const slopeY = sumYY > 1e-6 ? (sumYL - (sumY * sumL) / count) / sumYY : 0;
+
+  const plane = new Float32Array(count);
+  const residual = new Float32Array(count);
+  const minPlane = meanL * 0.35;
+  const maxPlane = meanL * 2.2;
+  for (let y = 0; y < height; y++) {
+    const dy = y - cy;
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const i = row + x;
+      const pl = Math.max(minPlane, Math.min(maxPlane, meanL + slopeX * (x - cx) + slopeY * dy));
+      plane[i] = pl;
+      residual[i] = (luma[i] / pl) * meanL;
+    }
+  }
+
+  // Stage 2: 3-pass separable edge-clamped Gaussian on the detrended residual removes
+  // interior sunlight streaks, shadow bands, and corner vignettes.
+  const radius = Math.max(4, Math.round(Math.min(width, height) * 0.12));
+  const bufA = new Float32Array(residual);
+  const bufB = new Float32Array(count);
+  for (let pass = 0; pass < 3; pass++) {
+    clampedBoxBlurHorizontal(bufA, bufB, width, height, radius);
+    clampedBoxBlurVertical(bufB, bufA, width, height, radius);
+  }
+
+  for (let i = 0; i < count; i++) {
+    const smoothResidual = Math.max(14, bufA[i]);
+    const estimatedIllum = (plane[i] * smoothResidual) / meanL;
+    const rawGain = meanL / Math.max(14, estimatedIllum);
+    const gain = Math.max(0.58, Math.min(1.72, Math.pow(rawGain, s)));
+    const p = i * 4;
+    const r = Math.round(src[p] * gain);
+    const g = Math.round(src[p + 1] * gain);
+    const b = Math.round(src[p + 2] * gain);
+    dst[p] = r < 0 ? 0 : r > 255 ? 255 : r;
+    dst[p + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
+    dst[p + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
+    dst[p + 3] = src[p + 3];
+  }
+}
+
+/**
  * Exact modular toroidal roll on RGBA pixel buffers.
  * Shifting by (+dx, +dy) then (-dx, -dy) restores the original buffer bit-for-bit.
  */
@@ -58,8 +218,8 @@ export function rollRgba(
 export function buildSeamCrossMask(
   width: number,
   height: number,
-  coreHalfRatio = 0.05,
-  featherRatio = 0.03
+  coreHalfRatio = 0.08,
+  featherRatio = 0.005
 ): { binaryMaskRgba: Uint8ClampedArray; featherAlpha: Float32Array } {
   const binaryMaskRgba = new Uint8ClampedArray(width * height * 4);
   const featherAlpha = new Float32Array(width * height);
@@ -117,8 +277,8 @@ export function compositeHealedCrossRgba(
   healedRolled: Uint8ClampedArray,
   width: number,
   height: number,
-  coreHalfRatio = 0.05,
-  featherRatio = 0.03
+  coreHalfRatio = 0.08,
+  featherRatio = 0.005
 ): Uint8ClampedArray {
   const { featherAlpha } = buildSeamCrossMask(width, height, coreHalfRatio, featherRatio);
   const out = new Uint8ClampedArray(originalRolled.length);
@@ -472,19 +632,28 @@ export interface RolledHealBundle {
 
 /**
  * Prepares the 50% toroidally rolled image and exact matching lossless binary PNG '+' mask
- * for Nano Banana 3 hard-mask seam healing.
+ * for Nano Banana 3 hard-mask seam healing (`BASE_IMAGE` + `MASK`).
+ *
+ * Pre-equalizes opposing edge lighting ramps when detected so left/right and top/bottom borders
+ * meet at identical brightness before rolling, avoiding steep tonal cliffs across the seam band.
  */
 export async function prepareRolledSeamHealInputs(
   sourceBlob: Blob,
   width: number,
   height: number,
-  coreHalfRatio = 0.05,
-  featherRatio = 0.03
+  coreHalfRatio = 0.08,
+  featherRatio = 0.005
 ): Promise<RolledHealBundle> {
-  const origRgba = await blobToExactRgba(sourceBlob, width, height);
+  const rawRgba = await blobToExactRgba(sourceBlob, width, height);
+  const diag = analyzeSeamContinuity(rawRgba, width, height);
+  let preppedRgba = rawRgba;
+  if (diag.maxEdgeStripDelta > 4 || diag.quadrantLumaSpread > 8) {
+    preppedRgba = new Uint8ClampedArray(rawRgba.length);
+    equalizeTileLightingRgba(rawRgba, preppedRgba, width, height, 0.72);
+  }
   const dx = Math.floor(width / 2);
   const dy = Math.floor(height / 2);
-  const originalRolledRgba = rollRgba(origRgba, width, height, dx, dy);
+  const originalRolledRgba = rollRgba(preppedRgba, width, height, dx, dy);
   const { binaryMaskRgba } = buildSeamCrossMask(width, height, coreHalfRatio, featherRatio);
 
   const [rolledPngBlob, binaryMaskPngBlob] = await Promise.all([
@@ -504,14 +673,15 @@ export async function prepareRolledSeamHealInputs(
 }
 
 /**
- * Composites Nano Banana 3's healed center cross onto the locked outer corners of the rolled tile,
+ * Composites Nano Banana 3's healed center cross onto the locked outer corners of the rolled tile
+ * with a tight perimeter snap (avoiding wide overlapping double-exposure blur),
  * then reverse-rolls by (-dx, -dy) back to the original tile framing.
  */
 export async function finalizeHealedSeamBlob(
   bundle: RolledHealBundle,
   healedBlob: Blob,
-  coreHalfRatio = 0.05,
-  featherRatio = 0.03
+  coreHalfRatio = 0.08,
+  featherRatio = 0.005
 ): Promise<Blob> {
   const healedRgba = await blobToExactRgba(healedBlob, bundle.width, bundle.height);
   const composited = compositeHealedCrossRgba(
@@ -524,4 +694,126 @@ export async function finalizeHealedSeamBlob(
   );
   const unrolled = rollRgba(composited, bundle.width, bundle.height, -bundle.dx, -bundle.dy);
   return rgbaToPngBlob(unrolled, bundle.width, bundle.height);
+}
+
+export interface AnchoredExpandInputs {
+  width: number;
+  height: number;
+  innerWidth: number;
+  innerHeight: number;
+  basePngBlob: Blob;
+  binaryMaskPngBlob: Blob;
+}
+
+/**
+ * Pure binary outpainting mask builder for scale-anchored texture expansion:
+ * - BLACK (0) locks the interior core of the centered downscaled reference tile
+ *   (inset slightly by `insetPx` so Nano Banana 3 fuses the transition seam invisibly).
+ * - WHITE (255) opens the surrounding expansion frame for seamless material synthesis.
+ */
+export function buildAnchoredExpandMaskRgba(
+  width: number,
+  height: number,
+  innerWidth: number,
+  innerHeight: number
+): Uint8ClampedArray {
+  const mask = new Uint8ClampedArray(width * height * 4);
+  const ox = Math.floor((width - innerWidth) / 2);
+  const oy = Math.floor((height - innerHeight) / 2);
+  const inset = Math.max(4, Math.round(Math.min(innerWidth, innerHeight) * 0.04));
+
+  const lockX0 = ox + inset;
+  const lockY0 = oy + inset;
+  const lockX1 = ox + innerWidth - inset;
+  const lockY1 = oy + innerHeight - inset;
+
+  for (let y = 0; y < height; y++) {
+    const insideY = y >= lockY0 && y < lockY1;
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const locked = insideY && x >= lockX0 && x < lockX1;
+      const v = locked ? 0 : 255;
+      const p = (row + x) * 4;
+      mask[p] = v;
+      mask[p + 1] = v;
+      mask[p + 2] = v;
+      mask[p + 3] = 255;
+    }
+  }
+  return mask;
+}
+
+/**
+ * Prepares scale-anchored `BASE_IMAGE` + lossless binary `MASK` PNGs for Nano Banana 3
+ * texture expansion (`1.5×`, `2×`, or `3×` larger real-world surface coverage).
+ */
+export async function prepareAnchoredExpandInputs(
+  sourceBlob: Blob,
+  width: number,
+  height: number,
+  factor: 1.5 | 2 | 3
+): Promise<AnchoredExpandInputs> {
+  const img = await loadImageFromBlob(sourceBlob);
+  const innerWidth = Math.max(64, Math.round(width / factor));
+  const innerHeight = Math.max(64, Math.round(height / factor));
+
+  // Measure mean RGB so the outer expansion area starts neutral instead of harsh black/white
+  const sampleCanvas = document.createElement('canvas');
+  sampleCanvas.width = 32;
+  sampleCanvas.height = 32;
+  const sCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+  let meanR = 160;
+  let meanG = 160;
+  let meanB = 160;
+  if (sCtx) {
+    sCtx.drawImage(img, 0, 0, 32, 32);
+    const { data } = sCtx.getImageData(0, 0, 32, 32);
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    const n = data.length / 4;
+    for (let i = 0; i < data.length; i += 4) {
+      r += data[i];
+      g += data[i + 1];
+      b += data[i + 2];
+    }
+    meanR = Math.round(r / n);
+    meanG = Math.round(g / n);
+    meanB = Math.round(b / n);
+  }
+
+  const baseCanvas = document.createElement('canvas');
+  baseCanvas.width = width;
+  baseCanvas.height = height;
+  const bCtx = baseCanvas.getContext('2d');
+  if (!bCtx) throw new Error('Canvas 2D context unavailable for texture expansion.');
+
+  bCtx.fillStyle = `rgb(${meanR}, ${meanG}, ${meanB})`;
+  bCtx.fillRect(0, 0, width, height);
+  bCtx.imageSmoothingEnabled = true;
+  bCtx.imageSmoothingQuality = 'high';
+  const ox = Math.floor((width - innerWidth) / 2);
+  const oy = Math.floor((height - innerHeight) / 2);
+  bCtx.drawImage(img, ox, oy, innerWidth, innerHeight);
+
+  const maskRgba = buildAnchoredExpandMaskRgba(width, height, innerWidth, innerHeight);
+
+  const [basePngBlob, binaryMaskPngBlob] = await Promise.all([
+    new Promise<Blob>((resolve, reject) =>
+      baseCanvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Failed to encode expand base canvas.'))),
+        'image/png'
+      )
+    ),
+    rgbaToPngBlob(maskRgba, width, height),
+  ]);
+
+  return {
+    width,
+    height,
+    innerWidth,
+    innerHeight,
+    basePngBlob,
+    binaryMaskPngBlob,
+  };
 }

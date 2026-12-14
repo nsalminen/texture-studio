@@ -206,9 +206,54 @@ describe('Nano Banana prompt builder, resampler & metadata parser', () => {
 
     expect(prompt).toContain('FULL-BLEED SLAB');
     expect(prompt).not.toContain('SEAMLESS TILING (CRITICAL)');
-    expect(prompt).toContain('Refine Image 1');
+    expect(prompt).toContain('Refine or transform Image 1');
+    expect(prompt).toContain('STRUCTURAL & LAYOUT ADAPTATION');
     expect(prompt).toContain('Soften marble veining');
     expect(prompt).not.toContain('```json');
+  });
+
+  it('injects real-world physical surface area, orthographic rectification, anti-streak, expand, and variation prompts', () => {
+    const withArea = buildTextureGenerationPrompt({
+      mode: 'initial',
+      width: 1024,
+      height: 1024,
+      seamless: true,
+      samplePoint: { x: 0.3, y: 0.4 },
+      physicalScale: { widthCm: 240, heightCm: 240 },
+    });
+    expect(withArea).toContain('PHYSICAL SURFACE COVERAGE');
+    expect(withArea).toContain('240 × 240 cm');
+    expect(withArea).toContain('PERSPECTIVE RECTIFICATION');
+    expect(withArea).toContain('ZERO BAKED GRADIENTS OR LIGHT/SHADE STREAKS');
+
+    const expandPrompt = buildTextureGenerationPrompt({
+      mode: 'expand',
+      width: 1024,
+      height: 1024,
+      seamless: true,
+      samplePoint: null,
+      physicalScale: { widthCm: 120, heightCm: 120 },
+      expandFactor: 2,
+    });
+    expect(expandPrompt).toContain('BASE_IMAGE');
+    expect(expandPrompt).toContain('MASK');
+    expect(expandPrompt).toContain('2× wider');
+    expect(expandPrompt).toContain('120 × 120 cm');
+    expect(expandPrompt).not.toContain('```json');
+
+    const variationPrompt = buildTextureGenerationPrompt({
+      mode: 'variation',
+      width: 1024,
+      height: 1024,
+      seamless: true,
+      samplePoint: null,
+      physicalScale: { widthCm: 60, heightCm: 60 },
+      supplementalRequest: 'Fewer knots, calmer straight grain',
+    });
+    expect(variationPrompt).toContain('EXACT SAME material batch');
+    expect(variationPrompt).toContain('COMPLETELY NEW ORGANIC LAYOUT');
+    expect(variationPrompt).toContain('Fewer knots, calmer straight grain');
+    expect(variationPrompt).not.toContain('```json');
   });
 
   it('parses fenced JSON metadata and normalizes taxonomy cleanly', () => {

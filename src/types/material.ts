@@ -175,6 +175,14 @@ export interface SamplePoint {
   sampledHex?: string;
 }
 
+export type TextureRotation = 0 | 90 | 180 | 270;
+
+export function normalizeTextureRotation(deg?: number): TextureRotation {
+  if (typeof deg !== 'number' || !Number.isFinite(deg)) return 0;
+  const snapped = ((((Math.round(deg / 90) * 90) % 360) + 360) % 360) as TextureRotation;
+  return snapped === 90 || snapped === 180 || snapped === 270 ? snapped : 0;
+}
+
 export interface ImageAdjustments {
   /** Degrees: -180 to +180 */
   hue: number;
@@ -188,6 +196,10 @@ export interface ImageAdjustments {
   warmth: number;
   /** Exposure compensation: -50 to +50 */
   exposure: number;
+  /** Toroidal low-frequency lighting equalization: 0 to 100 (optional for legacy compatibility). */
+  evenLighting?: number;
+  /** Lossless clockwise quarter-turn rotation: 0 | 90 | 180 | 270 (optional for legacy compatibility). */
+  rotation?: TextureRotation;
 }
 
 export const DEFAULT_ADJUSTMENTS: ImageAdjustments = {
@@ -197,6 +209,8 @@ export const DEFAULT_ADJUSTMENTS: ImageAdjustments = {
   contrast: 0,
   warmth: 0,
   exposure: 0,
+  evenLighting: 0,
+  rotation: 0,
 };
 
 export function areAdjustmentsDefault(adj: ImageAdjustments): boolean {
@@ -206,7 +220,9 @@ export function areAdjustmentsDefault(adj: ImageAdjustments): boolean {
     adj.brightness === 0 &&
     adj.contrast === 0 &&
     adj.warmth === 0 &&
-    adj.exposure === 0
+    adj.exposure === 0 &&
+    (adj.evenLighting ?? 0) === 0 &&
+    normalizeTextureRotation(adj.rotation) === 0
   );
 }
 
@@ -217,7 +233,9 @@ export function areAdjustmentsEqual(a: ImageAdjustments, b: ImageAdjustments): b
     a.brightness === b.brightness &&
     a.contrast === b.contrast &&
     a.warmth === b.warmth &&
-    a.exposure === b.exposure
+    a.exposure === b.exposure &&
+    (a.evenLighting ?? 0) === (b.evenLighting ?? 0) &&
+    normalizeTextureRotation(a.rotation) === normalizeTextureRotation(b.rotation)
   );
 }
 
@@ -229,6 +247,9 @@ export function summarizeAdjustments(adj: ImageAdjustments): string {
   if (adj.contrast !== 0) parts.push(`Contrast ${adj.contrast > 0 ? '+' : ''}${adj.contrast}`);
   if (adj.warmth !== 0) parts.push(`Warmth ${adj.warmth > 0 ? '+' : ''}${adj.warmth}`);
   if (adj.exposure !== 0) parts.push(`Exp ${adj.exposure > 0 ? '+' : ''}${adj.exposure}`);
+  if ((adj.evenLighting ?? 0) > 0) parts.push(`Even ${adj.evenLighting}%`);
+  const rot = normalizeTextureRotation(adj.rotation);
+  if (rot !== 0) parts.push(`Rot ${rot}°`);
   return parts.length > 0 ? parts.join(' · ') : 'Default tone';
 }
 
@@ -249,7 +270,9 @@ export type VersionKind =
   | 'duplicate'
   | 'recolor'
   | 'upscale'
-  | 'heal-seams';
+  | 'heal-seams'
+  | 'expand'
+  | 'variation';
 
 export interface SourceImageRecord {
   /** SHA-256 content hash of original image bytes (deduplication key). */

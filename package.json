@@ -13,7 +13,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@google/genai": "^1.30.0",
+    "@google/genai": "^3.9.0",
     "fflate": "^0.8.2",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",

@@ -2,9 +2,11 @@ import { strToU8, zipSync, type Zippable } from 'fflate';
 import { getImageBlob } from './db';
 import { blobToArrayBuffer } from './hash';
 import { bakeAdjustedBlob } from './imageAdjustments';
+import { rotateBlobQuarterTurn, rotatePhysicalScale } from './pbrTransform';
 import { formatPhysicalScale } from './units';
 import {
   iorToEnscapeSpecularPercent,
+  normalizeTextureRotation,
   resolveSurfaceFinish,
   type ImageAdjustments,
   type MaterialRecord,
@@ -12,6 +14,7 @@ import {
   type MaterialVersionRecord,
   type PhysicalScale,
   type RenderHints,
+  type TextureRotation,
 } from '../types/material';
 
 export type ExportFormat = 'pbr-zip' | 'png' | 'jpg';
@@ -35,10 +38,14 @@ function blobToExt(blob: Blob): string {
 export function buildExportFilename(
   material: MaterialRecord,
   version: MaterialVersionRecord,
-  format: ExportFormat
+  format: ExportFormat,
+  adjustments?: ImageAdjustments
 ): string {
   const slug = sanitizeMaterialSlug(material.name).replace(/_/g, '-');
-  const dims = `${version.generationParams.width}x${version.generationParams.height}`;
+  const rot = normalizeTextureRotation(adjustments?.rotation ?? version.adjustments?.rotation);
+  const w = rot === 90 || rot === 270 ? version.generationParams.height : version.generationParams.width;
+  const h = rot === 90 || rot === 270 ? version.generationParams.width : version.generationParams.height;
+  const dims = `${w}x${h}`;
   const seam = version.generationParams.seamless ? '_seamless' : '';
   if (format === 'pbr-zip') {
     return `${slug}_${dims}${seam}_v${version.versionNumber}.zip`;
@@ -282,7 +289,10 @@ function triggerBrowserDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-async function resolveVersionPbrBlobs(version: MaterialVersionRecord) {
+async function resolveVersionPbrBlobs(
+  version: MaterialVersionRecord,
+  rotation: TextureRotation = 0
+) {
   const refs = version.pbrMaps;
   const [normalRec, roughnessRec, heightRec, metalnessRec, aoRec, opacityRec] = await Promise.all([
     refs?.normalBlobId ? getImageBlob(refs.normalBlobId) : null,
@@ -292,13 +302,26 @@ async function resolveVersionPbrBlobs(version: MaterialVersionRecord) {
     refs?.aoBlobId ? getImageBlob(refs.aoBlobId) : null,
     refs?.opacityBlobId ? getImageBlob(refs.opacityBlobId) : null,
   ]);
+  const maybeRotate = (blob: Blob | null, isNormal: boolean) =>
+    blob && rotation !== 0 ? rotateBlobQuarterTurn(blob, rotation, isNormal) : Promise.resolve(blob);
+
+  const [normalBlob, roughnessBlob, heightBlob, metalnessBlob, aoBlob, opacityBlob] =
+    await Promise.all([
+      maybeRotate(normalRec?.blob ?? null, true),
+      maybeRotate(roughnessRec?.blob ?? null, false),
+      maybeRotate(heightRec?.blob ?? null, false),
+      maybeRotate(metalnessRec?.blob ?? null, false),
+      maybeRotate(aoRec?.blob ?? null, false),
+      maybeRotate(opacityRec?.blob ?? null, false),
+    ]);
+
   return {
-    normalBlob: normalRec?.blob ?? null,
-    roughnessBlob: roughnessRec?.blob ?? null,
-    heightBlob: heightRec?.blob ?? null,
-    metalnessBlob: metalnessRec?.blob ?? null,
-    aoBlob: aoRec?.blob ?? null,
-    opacityBlob: opacityRec?.blob ?? null,
+    normalBlob,
+    roughnessBlob,
+    heightBlob,
+    metalnessBlob,
+    aoBlob,
+    opacityBlob,
   };
 }
 
@@ -310,7 +333,8 @@ export async function exportMaterialAsset(params: {
   format: ExportFormat;
 }): Promise<string> {
   const { material, version, baseBlob, adjustments, format } = params;
-  const filename = buildExportFilename(material, version, format);
+  const rotation = normalizeTextureRotation(adjustments.rotation);
+  const filename = buildExportFilename(material, version, format, adjustments);
 
   if (format === 'png') {
     const baked = await bakeAdjustedBlob(baseBlob, adjustments, 'image/png');
@@ -326,12 +350,12 @@ export async function exportMaterialAsset(params: {
 
   // Standardized Material Pack (.zip)
   const bakedAlbedo = await bakeAdjustedBlob(baseBlob, adjustments, 'image/png');
-  const pbrBlobs = await resolveVersionPbrBlobs(version);
+  const pbrBlobs = await resolveVersionPbrBlobs(version, rotation);
   const zipBlob = await buildPbrPackZipBlob({
     materialName: material.name,
     albedoBlob: bakedAlbedo,
     ...pbrBlobs,
-    physicalScale: material.metadata.physicalScale,
+    physicalScale: rotatePhysicalScale(material.metadata.physicalScale, rotation),
     renderHints: material.metadata.renderHints,
   });
   triggerBrowserDownload(zipBlob, filename);
@@ -390,14 +414,15 @@ export async function exportSelectedMaterialsZip(
     const baseRec = summary.activeBlob ?? (await getImageBlob(activeVersion.baseBlobId));
     if (!baseRec) continue;
 
+    const rotation = normalizeTextureRotation(activeVersion.adjustments.rotation);
     const bakedAlbedo = await bakeAdjustedBlob(baseRec.blob, activeVersion.adjustments, 'image/png');
-    const pbrBlobs = await resolveVersionPbrBlobs(activeVersion);
+    const pbrBlobs = await resolveVersionPbrBlobs(activeVersion, rotation);
 
     bundleItems.push({
       materialName: material.name,
       albedoBlob: bakedAlbedo,
       ...pbrBlobs,
-      physicalScale: material.metadata.physicalScale,
+      physicalScale: rotatePhysicalScale(material.metadata.physicalScale, rotation),
       renderHints: material.metadata.renderHints,
     });
   }

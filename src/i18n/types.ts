@@ -116,6 +116,9 @@ export interface Messages {
     missingKeyBody: string;
     openSettings: string;
     sizeLabel: string;
+    surfaceAreaLabel: string;
+    surfaceAreaAuto: string;
+    surfaceAreaSquareLabel: string;
     usePresets: string;
     customSize: string;
     customTierBadge: (tier: '1K' | '2K' | '4K') => string;
@@ -257,6 +260,8 @@ export interface Messages {
     seamMinor: string;
     seamVisible: string;
     lightingUneven: string;
+    autoEvenLightingBtn: string;
+    autoEvenLightingTitle: string;
     flattenLightingBtn: string;
     flattenLightingTitle: string;
     orbitHint: string;
@@ -300,6 +305,10 @@ export interface Messages {
     pbrResetNote: string;
     resetAll: string;
     description: string;
+    rotateLabel: string;
+    rotateCcwTitle: string;
+    rotateCwTitle: string;
+    rotate180Title: string;
     presetWarmer: string;
     presetCooler: string;
     presetLift: string;
@@ -310,6 +319,7 @@ export interface Messages {
     contrast: string;
     warmth: string;
     exposure: string;
+    evenLighting: string;
     cool: string;
     warm: string;
     doubleClickReset: string;
@@ -317,6 +327,18 @@ export interface Messages {
     saveNewVersion: string;
     updateCurrent: string;
     revertUnsaved: string;
+    toolExpand: string;
+    toolVariation: string;
+    refineQuickChips: Array<{ label: string; prompt: string }>;
+    expandHint: string;
+    expandNotePlaceholder: string;
+    expandBtn: (factor: number) => string;
+    variationHint: string;
+    variationNotePlaceholder: string;
+    variationSaveAsLabel: string;
+    variationSaveVersion: string;
+    variationSaveMaterial: string;
+    variationBtn: string;
   };
   spec: {
     materialName: string;
@@ -401,6 +423,9 @@ export interface Messages {
     clickToSwitch: string;
     branchTooltip: (v: number) => string;
     deleteTooltip: (v: number) => string;
+    relatedTitle: (n: number) => string;
+    relatedOriginalBadge: string;
+    relatedBranchBadge: string;
   };
   status: {
     preparingCues: string;
@@ -415,6 +440,8 @@ export interface Messages {
     upscaling: (tier: '2K' | '4K') => string;
     healingSeams: string;
     flatteningLighting: string;
+    expandingSurface: (factor: number) => string;
+    generatingVariation: string;
     updatingMetadata: string;
     savingVersion: string;
   };

@@ -264,6 +264,9 @@ export interface CreateMaterialInput {
   generationParams: GenerationParams;
   pbrMaps?: PbrMapRefs;
   pbrMapOrigins?: PbrMapOrigins;
+  duplicatedFromMaterialId?: string;
+  duplicatedFromVersionId?: string;
+  versionKind?: VersionKind;
   note?: string;
   adjustments?: ImageAdjustments;
 }
@@ -286,7 +289,7 @@ export async function createMaterialWithVersion(
     materialId,
     versionNumber: 1,
     parentVersionId: null,
-    kind: 'initial',
+    kind: input.versionKind ?? 'initial',
     note: input.note?.trim() ?? '',
     generationParams: { ...input.generationParams },
     baseBlobId: imageBlob.id,
@@ -308,6 +311,12 @@ export async function createMaterialWithVersion(
     samplePoint: input.samplePoint ? { ...input.samplePoint } : null,
     activeVersionId: versionId,
     metadata: structuredClone(input.metadata),
+    ...(input.duplicatedFromMaterialId
+      ? { duplicatedFromMaterialId: input.duplicatedFromMaterialId }
+      : {}),
+    ...(input.duplicatedFromVersionId
+      ? { duplicatedFromVersionId: input.duplicatedFromVersionId }
+      : {}),
     favorite: false,
     createdAt: now,
     updatedAt: now,

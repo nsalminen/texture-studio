@@ -1,4 +1,4 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, ImageReferenceType, ThinkingLevel, type Part } from '@google/genai';
 import { getMessages } from '../i18n/I18nContext';
 import { addMaterialVersion, createMaterialWithVersion, getImageBlob, getSourceImage } from './db';
 import { createThumbnailBlob, loadImageFromBlob } from './hash';
@@ -11,7 +11,11 @@ import {
   computeUpscaledDimensions,
   normalizeHexColor,
 } from './promptBuilder';
-import { finalizeHealedSeamBlob, prepareRolledSeamHealInputs } from './seamlessMath';
+import {
+  finalizeHealedSeamBlob,
+  prepareAnchoredExpandInputs,
+  prepareRolledSeamHealInputs,
+} from './seamlessMath';
 import { buildDualSurfaceCues } from './surfaceCueBuilder';
 import {
   base64ToBlob,
@@ -26,6 +30,7 @@ import type {
   MaterialMetadata,
   MaterialRecord,
   MaterialVersionRecord,
+  PhysicalScale,
   SamplePoint,
   SourceImageRecord,
 } from '../types/material';
@@ -48,10 +53,11 @@ export interface ImageInputPart {
   referenceType?: 'BASE_IMAGE' | 'MASK';
 }
 
-type AnnotatedInlinePart = {
-  inlineData: { mimeType: string; data: string };
-  imageMetadata?: { referenceType: 'BASE_IMAGE' | 'MASK' };
-};
+function toSdkReferenceType(ref?: 'BASE_IMAGE' | 'MASK'): ImageReferenceType | undefined {
+  if (ref === 'BASE_IMAGE') return ImageReferenceType.BASE_IMAGE;
+  if (ref === 'MASK') return ImageReferenceType.MASK;
+  return undefined;
+}
 
 function supportsHardMaskInpaint(modelId: string): boolean {
   return modelId.trim().toLowerCase().includes('nano-banana-3');
@@ -139,13 +145,14 @@ export async function invokeNanoBanana(params: {
     const hasHardMask =
       supportsHardMaskInpaint(model) && params.images.some((img) => Boolean(img.referenceType));
 
-    const buildContents = (includeMetadata: boolean): Array<{ text: string } | AnnotatedInlinePart> => [
-      ...params.images.map((img): AnnotatedInlinePart => {
-        const part: AnnotatedInlinePart = {
+    const buildContents = (includeMetadata: boolean): Part[] => [
+      ...params.images.map((img): Part => {
+        const part: Part = {
           inlineData: { mimeType: img.mimeType, data: img.dataBase64 },
         };
-        if (includeMetadata && img.referenceType) {
-          part.imageMetadata = { referenceType: img.referenceType };
+        const sdkRef = includeMetadata ? toSdkReferenceType(img.referenceType) : undefined;
+        if (sdkRef) {
+          part.imageMetadata = { referenceType: sdkRef };
         }
         return part;
       }),
@@ -171,9 +178,7 @@ export async function invokeNanoBanana(params: {
         });
         response = await aiBeta.models.generateContent({
           model,
-          contents: buildContents(true) as unknown as Parameters<
-            typeof aiBeta.models.generateContent
-          >[0]['contents'],
+          contents: buildContents(true),
           config: generateConfig,
         });
       } catch (err) {
@@ -335,6 +340,8 @@ export interface GenerateMaterialRequest {
   width: number;
   height: number;
   seamless: boolean;
+  /** Optional explicit real-world surface footprint in cm chosen by the designer. */
+  physicalScale?: PhysicalScale;
   supplementalRequest?: string;
   targetHex?: string;
   settings: StudioSettings;
@@ -356,6 +363,7 @@ export async function generateNewMaterial(
     height: req.height,
     seamless: req.seamless,
     samplePoint: req.samplePoint,
+    physicalScale: req.physicalScale,
     supplementalRequest: req.supplementalRequest,
     targetHex: normalizedHex,
     locale: req.settings.language,
@@ -381,12 +389,21 @@ export async function generateNewMaterial(
   });
 
   req.onStatus?.(st.extractingTags);
-  const { suggestedName, metadata } = await resolveMetadataWithFallback({
+  const { suggestedName, metadata: parsedMetadata } = await resolveMetadataWithFallback({
     rawText: raw.text,
     textureBlob: exactBlob,
     settings: req.settings,
     hasServerApiKey: req.hasServerApiKey,
   });
+  const metadata: MaterialMetadata = req.physicalScale
+    ? {
+        ...parsedMetadata,
+        physicalScale: {
+          widthCm: req.physicalScale.widthCm,
+          heightCm: req.physicalScale.heightCm,
+        },
+      }
+    : parsedMetadata;
 
   const resolvedModel = getActiveModelId(req.settings);
   const generationParams: GenerationParams = {
@@ -475,6 +492,7 @@ export async function iterateMaterialVersion(
     height: req.height,
     seamless: req.seamless,
     samplePoint: req.material.samplePoint,
+    physicalScale: req.material.metadata.physicalScale,
     supplementalRequest: req.supplementalRequest,
     locale: req.settings.language,
     includeMetadataJson: false,
@@ -808,6 +826,243 @@ export async function healTextureSeams(
     note,
     generationParams,
     textureBlob: healedBlob,
-    adjustments: { ...req.baseVersion.adjustments },
+    adjustments: { ...req.baseVersion.adjustments, evenLighting: 0 },
   });
+}
+
+export interface ExpandMaterialRequest {
+  material: MaterialRecord;
+  baseVersion: MaterialVersionRecord;
+  factor: 1.5 | 2 | 3;
+  supplementalRequest?: string;
+  settings: StudioSettings;
+  hasServerApiKey: boolean;
+  onStatus?: (stage: string) => void;
+}
+
+/**
+ * Expands a texture's real-world surface footprint (`1.5×`, `2×`, or `3×`) using scale-anchored
+ * center-canvas outpainting (`BASE_IMAGE` + `MASK` on Nano Banana 3) and automatically updates
+ * `metadata.physicalScale` proportionally.
+ */
+export async function expandMaterialVersion(
+  req: ExpandMaterialRequest
+): Promise<{ material: MaterialRecord; version: MaterialVersionRecord }> {
+  const st = getMessages(req.settings.language).status;
+  req.onStatus?.(st.preparingIteration);
+
+  const activeBlobRec = await getImageBlob(req.baseVersion.baseBlobId);
+  if (!activeBlobRec) {
+    throw new Error('Current texture blob missing from browser cache.');
+  }
+
+  const { width, height, seamless } = req.baseVersion.generationParams;
+  const longEdge = Math.max(width, height, 1);
+  const apiW = longEdge > 2048 ? Math.max(64, Math.round((width * 2048) / longEdge)) : width;
+  const apiH = longEdge > 2048 ? Math.max(64, Math.round((height * 2048) / longEdge)) : height;
+
+  const expandInputs = await prepareAnchoredExpandInputs(
+    activeBlobRec.blob,
+    apiW,
+    apiH,
+    req.factor
+  );
+  const [baseBase64, maskBase64] = await Promise.all([
+    blobToBase64(expandInputs.basePngBlob),
+    blobToBase64(expandInputs.binaryMaskPngBlob),
+  ]);
+
+  const currentScale = req.material.metadata.physicalScale;
+  const expandedScale: PhysicalScale = {
+    widthCm: Math.max(5, Math.round(currentScale.widthCm * req.factor)),
+    heightCm: Math.max(5, Math.round(currentScale.heightCm * req.factor)),
+  };
+
+  const { aspectRatio, imageSize } = selectNanoBananaImageConfig(width, height);
+  const prompt = buildTextureGenerationPrompt({
+    mode: 'expand',
+    width,
+    height,
+    seamless,
+    samplePoint: req.material.samplePoint,
+    physicalScale: expandedScale,
+    expandFactor: req.factor,
+    supplementalRequest: req.supplementalRequest,
+    locale: req.settings.language,
+    includeMetadataJson: false,
+  });
+
+  req.onStatus?.(st.expandingSurface(req.factor));
+  const raw = await invokeNanoBanana({
+    settings: req.settings,
+    hasServerApiKey: req.hasServerApiKey,
+    prompt,
+    images: [
+      { mimeType: 'image/png', dataBase64: baseBase64, referenceType: 'BASE_IMAGE' },
+      { mimeType: 'image/png', dataBase64: maskBase64, referenceType: 'MASK' },
+    ],
+    aspectRatio,
+    imageSize,
+    responseModalities: ['IMAGE'],
+  });
+
+  req.onStatus?.(st.resampling(width, height));
+  const rawBlob = base64ToBlob(raw.imageBase64, raw.mimeType);
+  const exactBlob = await resampleTextureBlob(rawBlob, width, height, {
+    seamlessWrap: seamless,
+  });
+
+  const dominantHexes = await extractDominantHexesFromBlob(exactBlob, 5);
+  const activeModel = getActiveModelId(req.settings);
+  const generationParams: GenerationParams = {
+    width,
+    height,
+    seamless,
+    model: activeModel,
+    ...(supportsThinkingConfig(activeModel)
+      ? { thinkingLevel: req.settings.thinkingLevel }
+      : {}),
+  };
+
+  req.onStatus?.(st.savingVersion);
+  const noteParts = [
+    `Expanded ${req.factor}× (${expandedScale.widthCm}×${expandedScale.heightCm} cm)`,
+    req.supplementalRequest?.trim() ?? '',
+  ].filter(Boolean);
+
+  return addMaterialVersion({
+    materialId: req.material.id,
+    parentVersionId: req.baseVersion.id,
+    kind: 'expand',
+    note: noteParts.join(' · '),
+    generationParams,
+    textureBlob: exactBlob,
+    adjustments: { ...req.baseVersion.adjustments },
+    metadataPatch: {
+      physicalScale: expandedScale,
+      ...(dominantHexes.length > 0 ? { dominantHexes } : {}),
+    },
+  });
+}
+
+export interface VariationMaterialRequest {
+  material: MaterialRecord;
+  baseVersion: MaterialVersionRecord;
+  saveAs: 'version' | 'material';
+  variationNote?: string;
+  /** Number of existing linked family members, used to pick a clean `(Var N)` suffix. */
+  existingFamilyCount?: number;
+  settings: StudioSettings;
+  hasServerApiKey: boolean;
+  onStatus?: (stage: string) => void;
+}
+
+/**
+ * Generates an organic material variation from the exact same physical batch (same species,
+ * pigment, finish, and physical scale) with a brand-new grain/veining/plank layout.
+ * Can save either as a new version on the current material or as a separate linked library material.
+ */
+export async function generateMaterialVariation(
+  req: VariationMaterialRequest
+): Promise<{ material: MaterialRecord; version: MaterialVersionRecord; createdNewMaterial: boolean }> {
+  const st = getMessages(req.settings.language).status;
+  req.onStatus?.(st.preparingIteration);
+
+  const activeBlobRec = await getImageBlob(req.baseVersion.baseBlobId);
+  if (!activeBlobRec) {
+    throw new Error('Current texture blob missing from browser cache.');
+  }
+
+  const losslessInput = await prepareLosslessInputPng(activeBlobRec.blob, 2048);
+  const { width, height, seamless } = req.baseVersion.generationParams;
+  const { aspectRatio, imageSize } = selectNanoBananaImageConfig(width, height);
+
+  const prompt = buildTextureGenerationPrompt({
+    mode: 'variation',
+    width,
+    height,
+    seamless,
+    samplePoint: req.material.samplePoint,
+    physicalScale: req.material.metadata.physicalScale,
+    supplementalRequest: req.variationNote,
+    locale: req.settings.language,
+    includeMetadataJson: false,
+  });
+
+  req.onStatus?.(st.generatingVariation);
+  const raw = await invokeNanoBanana({
+    settings: req.settings,
+    hasServerApiKey: req.hasServerApiKey,
+    prompt,
+    images: [losslessInput],
+    aspectRatio,
+    imageSize,
+    responseModalities: ['IMAGE'],
+  });
+
+  req.onStatus?.(st.resampling(width, height));
+  const rawBlob = base64ToBlob(raw.imageBase64, raw.mimeType);
+  const exactBlob = await resampleTextureBlob(rawBlob, width, height, {
+    seamlessWrap: seamless,
+  });
+
+  const dominantHexes = await extractDominantHexesFromBlob(exactBlob, 5);
+  const activeModel = getActiveModelId(req.settings);
+  const generationParams: GenerationParams = {
+    width,
+    height,
+    seamless,
+    model: activeModel,
+    ...(supportsThinkingConfig(activeModel)
+      ? { thinkingLevel: req.settings.thinkingLevel }
+      : {}),
+  };
+
+  req.onStatus?.(st.savingVersion);
+  const trimmedNote = req.variationNote?.trim() ?? '';
+
+  if (req.saveAs === 'version') {
+    const res = await addMaterialVersion({
+      materialId: req.material.id,
+      parentVersionId: req.baseVersion.id,
+      kind: 'variation',
+      note: trimmedNote || 'Material grain variation',
+      generationParams,
+      textureBlob: exactBlob,
+      adjustments: { ...req.baseVersion.adjustments },
+      ...(dominantHexes.length > 0 ? { metadataPatch: { dominantHexes } } : {}),
+    });
+    return { ...res, createdNewMaterial: false };
+  }
+
+  const baseName = req.material.name.replace(/\s*\(Var\s+\d+\)\s*$/i, '').trim() || req.material.name;
+  const nextVarIndex = Math.max(2, (req.existingFamilyCount ?? 1) + 1);
+  const rootMaterialId = req.material.duplicatedFromMaterialId ?? req.material.id;
+  const noteParts = [
+    `Variation of ${req.material.name} (v${req.baseVersion.versionNumber})`,
+    trimmedNote,
+  ].filter(Boolean);
+
+  const created = await createMaterialWithVersion({
+    name: `${baseName} (Var ${nextVarIndex})`,
+    sourceImageId: req.material.sourceImageId,
+    samplePoint: req.material.samplePoint,
+    metadata: {
+      ...structuredClone(req.material.metadata),
+      ...(dominantHexes.length > 0 ? { dominantHexes } : {}),
+    },
+    textureBlob: exactBlob,
+    generationParams,
+    duplicatedFromMaterialId: rootMaterialId,
+    duplicatedFromVersionId: req.baseVersion.id,
+    versionKind: 'variation',
+    adjustments: { ...req.baseVersion.adjustments },
+    note: noteParts.join(' · '),
+  });
+
+  return {
+    material: created.material,
+    version: created.version,
+    createdNewMaterial: true,
+  };
 }

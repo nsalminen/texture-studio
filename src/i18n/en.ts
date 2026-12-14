@@ -136,6 +136,9 @@ export const enMessages: Messages = {
     missingKeyBody: 'Enter your API key in Settings to generate textures.',
     openSettings: 'Open Settings',
     sizeLabel: 'Resolution',
+    surfaceAreaLabel: 'Surface Area',
+    surfaceAreaAuto: 'Auto',
+    surfaceAreaSquareLabel: 'Side',
     usePresets: 'Presets',
     customSize: 'Custom',
     customTierBadge: (tier) => `${tier} tier`,
@@ -312,9 +315,12 @@ export const enMessages: Messages = {
     seamMinor: 'Minor Seam Detected',
     seamVisible: 'Visible Seam Detected',
     lightingUneven: 'Uneven Lighting',
-    flattenLightingBtn: 'Flatten Lighting',
+    autoEvenLightingBtn: 'Even Lighting',
+    autoEvenLightingTitle:
+      'Instantly flatten uneven lighting and light/shade streaks across tile edges (local, free)',
+    flattenLightingBtn: 'AI Flatten',
     flattenLightingTitle:
-      'Ask Nano Banana to balance uneven lighting across all four quadrants without altering pattern geometry',
+      'Ask Nano Banana to balance stubborn baked shadows across all four quadrants without altering pattern geometry',
     orbitHint: 'Drag to orbit · Scroll to zoom',
     spinBtn: 'Spin',
     resetCamera: 'Reset camera',
@@ -356,6 +362,10 @@ export const enMessages: Messages = {
     pbrResetNote: 'Creates a new version without carrying over PBR maps (earlier versions keep their maps).',
     resetAll: 'Reset All',
     description: 'Double-click any label to reset.',
+    rotateLabel: 'Rotate',
+    rotateCcwTitle: 'Rotate 90° counter-clockwise (rotates diffuse & PBR maps)',
+    rotateCwTitle: 'Rotate 90° clockwise (rotates diffuse & PBR maps)',
+    rotate180Title: 'Rotate 180° (rotates diffuse & PBR maps)',
     presetWarmer: 'Warmer',
     presetCooler: 'Cooler',
     presetLift: 'Lift Tone',
@@ -366,6 +376,7 @@ export const enMessages: Messages = {
     contrast: 'Contrast',
     warmth: 'Warmth / Temp',
     exposure: 'Exposure',
+    evenLighting: 'Even Lighting',
     cool: 'Cool',
     warm: 'Warm',
     doubleClickReset: 'Double-click to reset to 0',
@@ -373,6 +384,41 @@ export const enMessages: Messages = {
     saveNewVersion: 'Save as New Version',
     updateCurrent: 'Update Current',
     revertUnsaved: 'Revert',
+    toolExpand: 'Expand',
+    toolVariation: 'Variation',
+    refineQuickChips: [
+      {
+        label: 'As planks',
+        prompt:
+          'Convert this surface into realistic staggered architectural wood planks with subtle clean bevel joints',
+      },
+      {
+        label: 'No plank seams',
+        prompt:
+          'Remove all plank joints and board seams so this becomes a single continuous natural material surface',
+      },
+      {
+        label: 'Straighten',
+        prompt:
+          'Rectify perspective tilt and align all planks, grain, and tile joints strictly horizontal or vertical (0°/90°)',
+      },
+      {
+        label: 'Strip reflections',
+        prompt:
+          'Remove all environmental reflections, floor color bounce, and specular glaze glare for flat unlit albedo',
+      },
+    ],
+    expandHint:
+      'Outpaint around this tile to cover a larger physical surface area while locking feature scale.',
+    expandNotePlaceholder: 'Optional note (e.g. varied wide planks, natural grain)…',
+    expandBtn: (factor) => `Expand Surface (${factor}×)`,
+    variationHint:
+      'Generate a fresh grain or pattern layout from the exact same material batch, color, and scale.',
+    variationNotePlaceholder: 'Optional note (e.g. fewer knots, calmer veining)…',
+    variationSaveAsLabel: 'Save Variation As',
+    variationSaveVersion: 'New Version',
+    variationSaveMaterial: 'Separate Material',
+    variationBtn: 'Generate Variation',
   },
   spec: {
     materialName: 'Material Name',
@@ -458,6 +504,9 @@ export const enMessages: Messages = {
     clickToSwitch: 'Click to switch',
     branchTooltip: (v) => `Duplicate v${v} as new material`,
     deleteTooltip: (v) => `Delete v${v}`,
+    relatedTitle: (n) => `Linked Materials (${n})`,
+    relatedOriginalBadge: 'Original',
+    relatedBranchBadge: 'Copy',
   },
   status: {
     preparingCues: 'Preparing surface cues…',
@@ -472,6 +521,8 @@ export const enMessages: Messages = {
     upscaling: (tier) => `Upscaling approved layout to ${tier}…`,
     healingSeams: 'Healing seams with hard-mask Roll & Heal…',
     flatteningLighting: 'Flattening uneven lighting across tile…',
+    expandingSurface: (factor) => `Expanding surface area ${factor}×…`,
+    generatingVariation: 'Generating material batch variation…',
     updatingMetadata: 'Updating semantic metadata…',
     savingVersion: 'Saving new version…',
   },
@@ -521,6 +572,8 @@ export const enMessages: Messages = {
       recolor: 'Recolored',
       upscale: 'Upscaled',
       'heal-seams': 'Healed Seams',
+      expand: 'Expanded',
+      variation: 'Variation',
     },
     reflectivity: {
       Low: 'Low',

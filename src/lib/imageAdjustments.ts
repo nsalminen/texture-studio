@@ -1,5 +1,11 @@
 import { loadImageFromBlob } from './hash';
-import { areAdjustmentsDefault, type ImageAdjustments } from '../types/material';
+import { rotateRgbaQuarterTurn } from './pbrTransform';
+import { equalizeTileLightingRgba } from './seamlessMath';
+import {
+  areAdjustmentsDefault,
+  normalizeTextureRotation,
+  type ImageAdjustments,
+} from '../types/material';
 
 function clampByte(n: number): number {
   return n < 0 ? 0 : n > 255 ? 255 : n;
@@ -7,13 +13,28 @@ function clampByte(n: number): number {
 
 /** Lightweight CSS filter approximation for fast thumbnail cards & version timeline icons. */
 export function adjustmentsToPreviewCssFilter(adj: ImageAdjustments): string | undefined {
-  if (areAdjustmentsDefault(adj)) return undefined;
+  if (
+    adj.hue === 0 &&
+    adj.saturation === 0 &&
+    adj.brightness === 0 &&
+    adj.contrast === 0 &&
+    adj.warmth === 0 &&
+    adj.exposure === 0
+  ) {
+    return undefined;
+  }
   const brightness = Math.max(0.2, 1 + adj.brightness / 100 + adj.exposure / 120);
   const contrast = Math.max(0.2, 1 + adj.contrast / 100);
   const saturate = Math.max(0, 1 + adj.saturation / 100);
   const sepia = adj.warmth > 0 ? (adj.warmth / 100) * 0.45 : 0;
   const hue = adj.hue + (adj.warmth < 0 ? adj.warmth * 0.35 : 0);
   return `brightness(${brightness.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(${saturate.toFixed(3)}) sepia(${sepia.toFixed(3)}) hue-rotate(${hue.toFixed(1)}deg)`;
+}
+
+/** Optional CSS rotation transform for thumbnail cards so rotated materials display upright. */
+export function adjustmentsToPreviewRotationTransform(adj: ImageAdjustments): string | undefined {
+  const rot = normalizeTextureRotation(adj.rotation);
+  return rot === 0 ? undefined : `rotate(${rot}deg)`;
 }
 
 /**
@@ -165,7 +186,9 @@ export async function decodeBlobToRaster(
 }
 
 /**
- * Writes an adjusted raster onto an existing (or new) canvas element.
+ * Writes an adjusted raster onto an existing (or new) canvas element, applying
+ * optional toroidal lighting equalization (`evenLighting`), tone/color sliders,
+ * and lossless quarter-turn rotation (`rotation`).
  */
 export function renderRasterToCanvas(
   raster: CachedSourceRaster,
@@ -173,20 +196,39 @@ export function renderRasterToCanvas(
   targetCanvas?: HTMLCanvasElement
 ): HTMLCanvasElement {
   const canvas = targetCanvas ?? document.createElement('canvas');
-  if (canvas.width !== raster.width) canvas.width = raster.width;
-  if (canvas.height !== raster.height) canvas.height = raster.height;
+  const evenStrength = Math.max(0, Math.min(1, (adj.evenLighting ?? 0) / 100));
+  const rotation = normalizeTextureRotation(adj.rotation);
+
+  let working = new Uint8ClampedArray(raster.sourceData.length);
+  if (evenStrength > 0.001) {
+    equalizeTileLightingRgba(raster.sourceData, working, raster.width, raster.height, evenStrength);
+  } else {
+    working.set(raster.sourceData);
+  }
+
+  const toned = new Uint8ClampedArray(working.length);
+  applyAdjustmentsToRgba(working, toned, adj);
+
+  const rotated =
+    rotation !== 0
+      ? rotateRgbaQuarterTurn(toned, raster.width, raster.height, rotation, false)
+      : { data: toned, width: raster.width, height: raster.height };
+
+  if (canvas.width !== rotated.width) canvas.width = rotated.width;
+  if (canvas.height !== rotated.height) canvas.height = rotated.height;
 
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return canvas;
 
-  const out = ctx.createImageData(raster.width, raster.height);
-  applyAdjustmentsToRgba(raster.sourceData, out.data, adj);
+  const out = ctx.createImageData(rotated.width, rotated.height);
+  out.data.set(rotated.data);
   ctx.putImageData(out, 0, 0);
   return canvas;
 }
 
 /**
- * Bakes non-destructive adjustments at FULL original resolution into an export Blob.
+ * Bakes non-destructive adjustments (including toroidal `evenLighting` and `rotation`)
+ * at FULL original resolution into an export Blob.
  */
 export async function bakeAdjustedBlob(
   sourceBlob: Blob,
@@ -202,23 +244,46 @@ export async function bakeAdjustedBlob(
   const width = img.naturalWidth;
   const height = img.naturalHeight;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) throw new Error('Canvas 2D context unavailable for baking export.');
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = width;
+  srcCanvas.height = height;
+  const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+  if (!srcCtx) throw new Error('Canvas 2D context unavailable for baking export.');
 
-  ctx.drawImage(img, 0, 0, width, height);
+  srcCtx.drawImage(img, 0, 0, width, height);
+
+  let outCanvas = srcCanvas;
   if (!areAdjustmentsDefault(adj)) {
-    const imgData = ctx.getImageData(0, 0, width, height);
-    const out = new Uint8ClampedArray(imgData.data.length);
-    applyAdjustmentsToRgba(imgData.data, out, adj);
-    imgData.data.set(out);
-    ctx.putImageData(imgData, 0, 0);
+    const imgData = srcCtx.getImageData(0, 0, width, height);
+    const evenStrength = Math.max(0, Math.min(1, (adj.evenLighting ?? 0) / 100));
+    const working = new Uint8ClampedArray(imgData.data.length);
+    if (evenStrength > 0.001) {
+      equalizeTileLightingRgba(imgData.data, working, width, height, evenStrength);
+    } else {
+      working.set(imgData.data);
+    }
+
+    const toned = new Uint8ClampedArray(working.length);
+    applyAdjustmentsToRgba(working, toned, adj);
+
+    const rotation = normalizeTextureRotation(adj.rotation);
+    const rotated =
+      rotation !== 0
+        ? rotateRgbaQuarterTurn(toned, width, height, rotation, false)
+        : { data: toned, width, height };
+
+    outCanvas = document.createElement('canvas');
+    outCanvas.width = rotated.width;
+    outCanvas.height = rotated.height;
+    const outCtx = outCanvas.getContext('2d');
+    if (!outCtx) throw new Error('Canvas 2D context unavailable for rotated export.');
+    const outImg = outCtx.createImageData(rotated.width, rotated.height);
+    outImg.data.set(rotated.data);
+    outCtx.putImageData(outImg, 0, 0);
   }
 
   const encoded = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, format, format === 'image/jpeg' ? quality : undefined)
+    outCanvas.toBlob(resolve, format, format === 'image/jpeg' ? quality : undefined)
   );
   if (!encoded) throw new Error('Failed to encode adjusted texture.');
   return encoded;
