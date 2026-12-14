@@ -1,11 +1,21 @@
-import { Check, GitBranchPlus, RotateCcw } from 'lucide-react';
+import { Check, GitBranchPlus, RotateCcw, RotateCw } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import {
   DEFAULT_ADJUSTMENTS,
   areAdjustmentsDefault,
   areAdjustmentsEqual,
+  normalizeTextureRotation,
   type ImageAdjustments,
 } from '../../types/material';
+
+type NumericSliderKey =
+  | 'hue'
+  | 'saturation'
+  | 'brightness'
+  | 'contrast'
+  | 'warmth'
+  | 'exposure'
+  | 'evenLighting';
 
 interface AdjustmentPanelProps {
   draft: ImageAdjustments;
@@ -27,13 +37,20 @@ export function AdjustmentPanel({
   const { t } = useI18n();
   const isDirty = !areAdjustmentsEqual(draft, saved);
   const isDefault = areAdjustmentsDefault(draft);
+  const rotation = normalizeTextureRotation(draft.rotation);
+
+  const rotateBy = (delta: number) => {
+    const next = normalizeTextureRotation(rotation + delta);
+    onChange({ ...draft, rotation: next });
+  };
 
   const sliders: Array<{
-    key: keyof ImageAdjustments;
+    key: NumericSliderKey;
     label: string;
     min: number;
     max: number;
     suffix?: string;
+    unsigned?: boolean;
     hintLeft?: string;
     hintRight?: string;
   }> = [
@@ -50,6 +67,14 @@ export function AdjustmentPanel({
       hintRight: t.adjust.warm,
     },
     { key: 'exposure', label: t.adjust.exposure, min: -50, max: 50 },
+    {
+      key: 'evenLighting',
+      label: t.adjust.evenLighting,
+      min: 0,
+      max: 100,
+      suffix: '%',
+      unsigned: true,
+    },
   ];
 
   const presets: Array<{ label: string; patch: Partial<ImageAdjustments> }> = [
@@ -81,7 +106,14 @@ export function AdjustmentPanel({
           <button
             key={preset.label}
             type="button"
-            onClick={() => onChange({ ...DEFAULT_ADJUSTMENTS, ...preset.patch })}
+            onClick={() =>
+              onChange({
+                ...DEFAULT_ADJUSTMENTS,
+                evenLighting: draft.evenLighting ?? 0,
+                rotation,
+                ...preset.patch,
+              })
+            }
             className="rounded-full border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-0.5 text-[11px] font-medium text-[#5c5c58] transition-colors hover:border-[#141414] hover:text-[#141414]"
           >
             {preset.label}
@@ -89,10 +121,55 @@ export function AdjustmentPanel({
         ))}
       </div>
 
+      {/* Lossless 90° Rotation (Diffuse + PBR maps & normal vectors) */}
+      <div className="flex items-center justify-between gap-2 rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11.5px] font-medium text-[#141414]">{t.adjust.rotateLabel}</span>
+          {rotation !== 0 && (
+            <button
+              type="button"
+              onClick={() => onChange({ ...draft, rotation: 0 })}
+              title={t.adjust.clickReset}
+              className="rounded bg-[#141414] px-1.5 py-0.25 text-[10px] font-medium text-white tabular-nums transition-opacity hover:opacity-80"
+            >
+              {rotation}°
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => rotateBy(-90)}
+            title={t.adjust.rotateCcwTitle}
+            className="inline-flex items-center gap-1 rounded-md border border-[#eaeae7] bg-white px-2 py-1 text-[11px] font-medium text-[#141414] tabular-nums transition-colors hover:border-[#141414]"
+          >
+            <RotateCcw className="h-3 w-3" strokeWidth={1.6} />
+            90°
+          </button>
+          <button
+            type="button"
+            onClick={() => rotateBy(90)}
+            title={t.adjust.rotateCwTitle}
+            className="inline-flex items-center gap-1 rounded-md border border-[#eaeae7] bg-white px-2 py-1 text-[11px] font-medium text-[#141414] tabular-nums transition-colors hover:border-[#141414]"
+          >
+            <RotateCw className="h-3 w-3" strokeWidth={1.6} />
+            90°
+          </button>
+          <button
+            type="button"
+            onClick={() => rotateBy(180)}
+            title={t.adjust.rotate180Title}
+            className="inline-flex items-center rounded-md border border-[#eaeae7] bg-white px-2 py-1 text-[11px] font-medium text-[#141414] tabular-nums transition-colors hover:border-[#141414]"
+          >
+            180°
+          </button>
+        </div>
+      </div>
+
       {/* Sliders */}
-      <div className="space-y-2.5">
+      <div className="space-y-2">
         {sliders.map((s) => {
-          const val = draft[s.key];
+          const val = draft[s.key] ?? 0;
           return (
             <div key={s.key} className="space-y-1">
               <div className="flex items-center justify-between">
@@ -117,7 +194,7 @@ export function AdjustmentPanel({
                       : 'text-[#8a8a84]'
                   }`}
                 >
-                  {val > 0 ? `+${val}` : val}
+                  {!s.unsigned && val > 0 ? `+${val}` : val}
                   {s.suffix ?? ''}
                 </button>
               </div>
@@ -143,7 +220,7 @@ export function AdjustmentPanel({
       </div>
 
       {/* Save / Versioning Actions */}
-      <div className="space-y-2 border-t border-[#eaeae7] pt-3.5">
+      <div className="space-y-2 border-t border-[#eaeae7] pt-3">
         <button
           type="button"
           disabled={!isDirty || isSaving}

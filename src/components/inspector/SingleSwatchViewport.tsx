@@ -95,7 +95,25 @@ export function SingleSwatchViewport({
       ctx.beginPath();
       ctx.rect(0, 0, splitX, canvas.height);
       ctx.clip();
-      ctx.drawImage(originalCanvas, 0, 0);
+      if (originalCanvas.width === canvas.width && originalCanvas.height === canvas.height) {
+        ctx.drawImage(originalCanvas, 0, 0);
+      } else {
+        const scale = Math.min(
+          canvas.width / Math.max(1, originalCanvas.width),
+          canvas.height / Math.max(1, originalCanvas.height)
+        );
+        const drawW = originalCanvas.width * scale;
+        const drawH = originalCanvas.height * scale;
+        ctx.fillStyle = '#f4f4f2';
+        ctx.fillRect(0, 0, splitX, canvas.height);
+        ctx.drawImage(
+          originalCanvas,
+          (canvas.width - drawW) / 2,
+          (canvas.height - drawH) / 2,
+          drawW,
+          drawH
+        );
+      }
       ctx.restore();
 
       ctx.save();

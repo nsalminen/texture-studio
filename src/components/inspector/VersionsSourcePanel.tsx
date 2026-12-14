@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Copy, Layers, Pipette, Trash2 } from 'lucide-react';
+import { ArrowUpRight, Copy, Layers, Link2, Pipette, Trash2 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { getImageBlob } from '../../lib/db';
-import { adjustmentsToPreviewCssFilter } from '../../lib/imageAdjustments';
+import {
+  adjustmentsToPreviewCssFilter,
+  adjustmentsToPreviewRotationTransform,
+} from '../../lib/imageAdjustments';
 import {
   getPbrMapBlobIds,
   type ImageBlobRecord,
   type MaterialRecord,
+  type MaterialSummary,
   type MaterialVersionRecord,
   type SourceImageRecord,
 } from '../../types/material';
@@ -16,10 +20,12 @@ interface VersionsSourcePanelProps {
   material: MaterialRecord;
   activeVersion: MaterialVersionRecord;
   versions: MaterialVersionRecord[];
+  relatedMaterials?: MaterialSummary[];
   sourceImage: SourceImageRecord | null;
   onSelectVersion: (versionId: string) => void;
   onDuplicateFromVersion: (versionId: string) => void;
   onDeleteVersion: (versionId: string) => void;
+  onOpenMaterial?: (materialId: string) => void;
   onContinueInSurfacePicker: () => void;
 }
 
@@ -37,10 +43,12 @@ export function VersionsSourcePanel({
   material,
   activeVersion,
   versions,
+  relatedMaterials = [],
   sourceImage,
   onSelectVersion,
   onDuplicateFromVersion,
   onDeleteVersion,
+  onOpenMaterial,
   onContinueInSurfacePicker,
 }: VersionsSourcePanelProps) {
   const { t, locale } = useI18n();
@@ -150,7 +158,10 @@ export function VersionsSourcePanel({
                       src={thumbUrl}
                       alt={`v${ver.versionNumber}`}
                       draggable={false}
-                      style={{ filter: adjustmentsToPreviewCssFilter(ver.adjustments) }}
+                      style={{
+                        filter: adjustmentsToPreviewCssFilter(ver.adjustments),
+                        transform: adjustmentsToPreviewRotationTransform(ver.adjustments),
+                      }}
                       className="h-full w-full object-cover"
                     />
                   )}
@@ -224,6 +235,82 @@ export function VersionsSourcePanel({
           })}
         </div>
       </div>
+
+      {/* Linked Family Materials (Parent / Branched Variations / Duplicates) */}
+      {relatedMaterials.length > 0 && onOpenMaterial && (
+        <div className="border-t border-[#eaeae7] pt-3.5">
+          <div className="flex items-center justify-between">
+            <p className="inline-flex items-center gap-1 text-[10.5px] font-medium tracking-[0.06em] text-[#8a8a84] uppercase">
+              <Link2 className="h-3 w-3" strokeWidth={1.6} />
+              {t.versions.relatedTitle(relatedMaterials.length)}
+            </p>
+          </div>
+
+          <div className="mt-2 space-y-1.5">
+            {relatedMaterials.map((rel) => {
+              const relThumbUrl = rel.activeBlob
+                ? getOrCreateBlobUrl(
+                    `blob-thumb-${rel.activeBlob.id}`,
+                    rel.activeBlob.thumbnailBlob
+                  )
+                : null;
+              const isParent =
+                !rel.material.duplicatedFromMaterialId ||
+                material.duplicatedFromMaterialId === rel.material.id;
+              const badgeLabel = isParent
+                ? t.versions.relatedOriginalBadge
+                : rel.activeVersion.kind === 'variation'
+                  ? t.enums.versionKinds.variation
+                  : t.versions.relatedBranchBadge;
+
+              return (
+                <button
+                  key={rel.material.id}
+                  type="button"
+                  onClick={() => onOpenMaterial(rel.material.id)}
+                  className="group flex w-full items-center gap-2.5 rounded-xl border border-[#eaeae7] bg-white p-2 text-left transition-colors hover:border-[#141414] hover:bg-[#fafaf9]"
+                >
+                  <div className="h-9 w-9 shrink-0 overflow-hidden rounded-md border border-[#eaeae7] bg-[#f4f4f2]">
+                    {relThumbUrl && (
+                      <img
+                        src={relThumbUrl}
+                        alt={rel.material.name}
+                        draggable={false}
+                        style={{
+                          filter: adjustmentsToPreviewCssFilter(rel.activeVersion.adjustments),
+                          transform: adjustmentsToPreviewRotationTransform(
+                            rel.activeVersion.adjustments
+                          ),
+                        }}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-[12px] font-medium text-[#141414]">
+                        {rel.material.name}
+                      </span>
+                      <span className="shrink-0 rounded bg-[#efefec] px-1.5 py-0.25 text-[9.5px] font-medium text-[#5c5c58]">
+                        {badgeLabel}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[10.5px] text-[#8a8a84] tabular-nums">
+                      v{rel.activeVersion.versionNumber} ·{' '}
+                      {rel.activeVersion.generationParams.width}×
+                      {rel.activeVersion.generationParams.height}
+                    </p>
+                  </div>
+                  <ArrowUpRight
+                    className="h-3.5 w-3.5 shrink-0 text-[#8a8a84] transition-colors group-hover:text-[#141414]"
+                    strokeWidth={1.6}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

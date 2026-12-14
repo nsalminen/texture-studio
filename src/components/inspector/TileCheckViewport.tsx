@@ -7,8 +7,10 @@ interface TileCheckViewportProps {
   adjustedCanvas: HTMLCanvasElement | null;
   seamless: boolean;
   renderTick: number;
+  evenLighting?: number;
   canUseAi?: boolean;
   onFixSeams?: () => void;
+  onAutoEvenLighting?: () => void;
   onFlattenLighting?: () => void;
   isIterating?: boolean;
 }
@@ -19,8 +21,10 @@ export function TileCheckViewport({
   adjustedCanvas,
   seamless,
   renderTick,
+  evenLighting = 0,
   canUseAi = true,
   onFixSeams,
+  onAutoEvenLighting,
   onFlattenLighting,
   isIterating,
 }: TileCheckViewportProps) {
@@ -206,21 +210,42 @@ export function TileCheckViewport({
           {t.inspector.seamLinesBtn}
         </button>
 
-        {(onFixSeams || (diagnostics && !diagnostics.lightingEven && onFlattenLighting)) && (
+        {(onFixSeams ||
+          (diagnostics &&
+            !diagnostics.lightingEven &&
+            (onAutoEvenLighting || onFlattenLighting))) && (
           <>
             <span className="h-4 w-[1px] bg-[#eaeae7]" />
-            {diagnostics && !diagnostics.lightingEven && onFlattenLighting && (
-              <button
-                type="button"
-                disabled={!canUseAi || isIterating}
-                onClick={onFlattenLighting}
-                className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-[11.5px] font-medium text-amber-900 transition-colors hover:border-amber-400 hover:bg-amber-50 disabled:opacity-45"
-                title={canUseAi ? t.inspector.flattenLightingTitle : t.nav.apiRequired}
-              >
-                <Sun className="h-3.5 w-3.5" strokeWidth={1.6} />
-                {t.inspector.flattenLightingBtn}
-              </button>
-            )}
+            {diagnostics &&
+              !diagnostics.lightingEven &&
+              evenLighting < 50 &&
+              onAutoEvenLighting && (
+                <button
+                  type="button"
+                  disabled={isIterating}
+                  onClick={onAutoEvenLighting}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-[11.5px] font-medium text-amber-900 transition-colors hover:border-amber-400 hover:bg-amber-50 disabled:opacity-45"
+                  title={t.inspector.autoEvenLightingTitle}
+                >
+                  <Sun className="h-3.5 w-3.5" strokeWidth={1.6} />
+                  {t.inspector.autoEvenLightingBtn}
+                </button>
+              )}
+            {diagnostics &&
+              !diagnostics.lightingEven &&
+              evenLighting >= 50 &&
+              onFlattenLighting && (
+                <button
+                  type="button"
+                  disabled={!canUseAi || isIterating}
+                  onClick={onFlattenLighting}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-[11.5px] font-medium text-amber-900 transition-colors hover:border-amber-400 hover:bg-amber-50 disabled:opacity-45"
+                  title={canUseAi ? t.inspector.flattenLightingTitle : t.nav.apiRequired}
+                >
+                  <Sun className="h-3.5 w-3.5" strokeWidth={1.6} />
+                  {t.inspector.flattenLightingBtn}
+                </button>
+              )}
             {onFixSeams && (
               <button
                 type="button"

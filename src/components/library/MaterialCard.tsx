@@ -2,11 +2,16 @@ import { useState } from 'react';
 import { Check, Copy, Grid3X3, Image as ImageIcon, Layers, Star, Trash2 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
-import { adjustmentsToPreviewCssFilter } from '../../lib/imageAdjustments';
+import {
+  adjustmentsToPreviewCssFilter,
+  adjustmentsToPreviewRotationTransform,
+} from '../../lib/imageAdjustments';
+import { rotatePhysicalScale } from '../../lib/pbrTransform';
 import { formatPhysicalScale } from '../../lib/units';
 import {
   areAdjustmentsDefault,
   getPbrMapBlobIds,
+  normalizeTextureRotation,
   type MaterialSummary,
 } from '../../types/material';
 import type { MeasurementUnit } from '../../types/settings';
@@ -43,6 +48,17 @@ export function MaterialCard({
     : null;
 
   const filterCss = adjustmentsToPreviewCssFilter(activeVersion.adjustments);
+  const rotationTransform = adjustmentsToPreviewRotationTransform(activeVersion.adjustments);
+  const activeRotation = normalizeTextureRotation(activeVersion.adjustments.rotation);
+  const displayWidth =
+    activeRotation === 90 || activeRotation === 270
+      ? activeVersion.generationParams.height
+      : activeVersion.generationParams.width;
+  const displayHeight =
+    activeRotation === 90 || activeRotation === 270
+      ? activeVersion.generationParams.width
+      : activeVersion.generationParams.height;
+  const displayScale = rotatePhysicalScale(material.metadata.physicalScale, activeRotation);
   const primaryHex = material.metadata.dominantHexes[0] ?? '#D6D3CD';
   const pbrCount = getPbrMapBlobIds(activeVersion.pbrMaps).length;
 
@@ -84,6 +100,7 @@ export function MaterialCard({
                 backgroundRepeat: 'repeat',
                 backgroundSize: '33.333% 33.333%',
                 filter: filterCss,
+                transform: rotationTransform,
               }}
             />
           ) : (
@@ -91,7 +108,7 @@ export function MaterialCard({
               src={thumbUrl}
               alt={material.name}
               draggable={false}
-              style={{ filter: filterCss }}
+              style={{ filter: filterCss, transform: rotationTransform }}
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             />
           )
@@ -216,12 +233,8 @@ export function MaterialCard({
 
         <div className="flex items-center justify-between gap-1.5 border-t border-[#f2f2ef] pt-1.5 text-[10.5px] text-[#8a8a84] tabular-nums">
           <span className="truncate">
-            {activeVersion.generationParams.width}×{activeVersion.generationParams.height} ·{' '}
-            {formatPhysicalScale(
-              material.metadata.physicalScale.widthCm,
-              material.metadata.physicalScale.heightCm,
-              preferredUnit
-            )}
+            {displayWidth}×{displayHeight} ·{' '}
+            {formatPhysicalScale(displayScale.widthCm, displayScale.heightCm, preferredUnit)}
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
             {pbrCount > 0 && (

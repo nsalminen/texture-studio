@@ -27,6 +27,7 @@ import type {
   MaterialRecord,
   MaterialSummary,
   MaterialVersionRecord,
+  PhysicalScale,
   SamplePoint,
   SourceImageRecord,
 } from './types/material';
@@ -140,6 +141,7 @@ export function App() {
     width: number;
     height: number;
     seamless: boolean;
+    physicalScale?: PhysicalScale;
     supplementalRequest: string;
     targetHex?: string;
   }) => {
@@ -154,6 +156,7 @@ export function App() {
         width: opts.width,
         height: opts.height,
         seamless: opts.seamless,
+        physicalScale: opts.physicalScale,
         supplementalRequest: opts.supplementalRequest,
         targetHex: opts.targetHex,
         settings,
@@ -298,6 +301,36 @@ export function App() {
     [materialSummaries, selectedMaterialId]
   );
 
+  const relatedMaterials = useMemo(() => {
+    if (!selectedSummary) return [];
+    const byId = new Map(materialSummaries.map((s) => [s.material.id, s]));
+    const resolveRootId = (id: string): string => {
+      let currentId = id;
+      const seen = new Set<string>();
+      while (!seen.has(currentId)) {
+        seen.add(currentId);
+        const parentId = byId.get(currentId)?.material.duplicatedFromMaterialId;
+        if (!parentId || !byId.has(parentId)) break;
+        currentId = parentId;
+      }
+      return currentId;
+    };
+
+    const selectedRoot = resolveRootId(selectedSummary.material.id);
+    return materialSummaries
+      .filter(
+        (item) =>
+          item.material.id !== selectedSummary.material.id &&
+          resolveRootId(item.material.id) === selectedRoot
+      )
+      .sort((a, b) => {
+        // Keep the root parent material first, then newest variations/copies
+        if (a.material.id === selectedRoot) return -1;
+        if (b.material.id === selectedRoot) return 1;
+        return b.material.createdAt - a.material.createdAt;
+      });
+  }, [materialSummaries, selectedSummary]);
+
   const hasApiKey = Boolean(settings.apiKey.trim()) || hasServerApiKey;
 
   return (
@@ -366,6 +399,7 @@ export function App() {
           <MaterialInspector
             key={selectedSummary.material.id}
             summary={selectedSummary}
+            relatedMaterials={relatedMaterials}
             initialViewportMode={inspectorInitialMode}
             settings={settings}
             hasServerApiKey={hasServerApiKey}

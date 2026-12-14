@@ -14,14 +14,45 @@ import { getOrCreateBlobUrl } from '../../lib/blobUrlManager';
 import { getImageBlob } from '../../lib/db';
 import { normalizeHexColor } from '../../lib/promptBuilder';
 import { selectNanoBananaImageConfig } from '../../lib/textureResampler';
-import { formatPhysicalScale } from '../../lib/units';
+import { formatPhysicalScale, unitToCm } from '../../lib/units';
 import type {
   ImageBlobRecord,
   MaterialRecord,
   MaterialVersionRecord,
+  PhysicalScale,
   SamplePoint,
 } from '../../types/material';
-import { RESOLUTION_TIERS, type StudioSettings } from '../../types/settings';
+import { RESOLUTION_TIERS, type MeasurementUnit, type StudioSettings } from '../../types/settings';
+
+interface SurfaceAreaPreset {
+  id: string;
+  label: string;
+  cm: number;
+}
+
+function getSurfaceAreaPresets(unit: MeasurementUnit): SurfaceAreaPreset[] {
+  switch (unit) {
+    case 'in':
+      return [
+        { id: '24in', label: '24"', cm: Math.round(24 * 2.54) },
+        { id: '48in', label: '48"', cm: Math.round(48 * 2.54) },
+        { id: '96in', label: '96"', cm: Math.round(96 * 2.54) },
+      ];
+    case 'mm':
+      return [
+        { id: '600mm', label: '600 mm', cm: 60 },
+        { id: '1200mm', label: '1200 mm', cm: 120 },
+        { id: '2400mm', label: '2400 mm', cm: 240 },
+      ];
+    case 'cm':
+    default:
+      return [
+        { id: '60cm', label: '60 cm', cm: 60 },
+        { id: '120cm', label: '120 cm', cm: 120 },
+        { id: '240cm', label: '240 cm', cm: 240 },
+      ];
+  }
+}
 
 interface GenerationPanelProps {
   samplePoint: SamplePoint | null;
@@ -36,6 +67,7 @@ interface GenerationPanelProps {
     width: number;
     height: number;
     seamless: boolean;
+    physicalScale?: PhysicalScale;
     supplementalRequest: string;
     targetHex?: string;
   }) => void;
@@ -70,6 +102,11 @@ export function GenerationPanel({
   const [width, setWidth] = useState(settings.defaultSize);
   const [height, setHeight] = useState(settings.defaultSize);
   const [customDims, setCustomDims] = useState(false);
+  const [surfaceAreaCm, setSurfaceAreaCm] = useState<number | null>(null);
+  const [customAreaMode, setCustomAreaMode] = useState(false);
+  const [customAreaInput, setCustomAreaInput] = useState<string>(() =>
+    settings.preferredUnit === 'in' ? '48' : settings.preferredUnit === 'mm' ? '1200' : '120'
+  );
   const [seamless, setSeamless] = useState(settings.defaultSeamless);
   const [useTargetHex, setUseTargetHex] = useState(false);
   const [targetHex, setTargetHex] = useState('#D8CFC2');
@@ -110,6 +147,23 @@ export function GenerationPanel({
 
   const clampDim = (val: number) => Math.max(256, Math.min(4096, Math.round(val) || 1024));
 
+  const areaPresets = getSurfaceAreaPresets(settings.preferredUnit);
+
+  const resolveSelectedPhysicalScale = (): PhysicalScale | undefined => {
+    if (customAreaMode) {
+      const parsed = Number(customAreaInput);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        const cm = Math.max(5, Math.min(2000, Math.round(unitToCm(parsed, settings.preferredUnit))));
+        return { widthCm: cm, heightCm: cm };
+      }
+      return undefined;
+    }
+    if (surfaceAreaCm && surfaceAreaCm > 0) {
+      return { widthCm: surfaceAreaCm, heightCm: surfaceAreaCm };
+    }
+    return undefined;
+  };
+
   const handleSubmitInitial = (e: React.FormEvent) => {
     e.preventDefault();
     if (!samplePoint || isGenerating) return;
@@ -118,6 +172,7 @@ export function GenerationPanel({
       width: clampDim(width),
       height: clampDim(height),
       seamless,
+      physicalScale: resolveSelectedPhysicalScale(),
       supplementalRequest: initialNote.trim(),
       targetHex: resolvedHex,
     });
@@ -162,7 +217,7 @@ export function GenerationPanel({
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
+      <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-4">
         {/* Missing API Key Banner */}
         {!hasApiKey && (
           <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3">
@@ -255,6 +310,98 @@ export function GenerationPanel({
             </div>
           )}
         </div>
+
+        {/* Surface Area Selector (Initial Generation) */}
+        {!activeMaterial && (
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11.5px] font-medium text-[#141414]">
+                {t.generate.surfaceAreaLabel}
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomAreaMode((prev) => {
+                    const next = !prev;
+                    if (!next && surfaceAreaCm === null) {
+                      setSurfaceAreaCm(null);
+                    }
+                    return next;
+                  });
+                }}
+                className="text-[11px] font-medium text-[#5c5c58] underline decoration-[#d4d4d0] underline-offset-2 hover:text-[#141414]"
+              >
+                {customAreaMode ? t.generate.usePresets : t.generate.customSize}
+              </button>
+            </div>
+
+            {!customAreaMode ? (
+              <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSurfaceAreaCm(null)}
+                  className={`rounded-lg border py-1.5 text-[11.5px] font-medium transition-colors ${
+                    surfaceAreaCm === null
+                      ? 'border-[#141414] bg-[#141414] text-white'
+                      : 'border-[#eaeae7] bg-[#fafaf9] text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
+                  }`}
+                >
+                  {t.generate.surfaceAreaAuto}
+                </button>
+                {areaPresets.map((preset) => {
+                  const selected = surfaceAreaCm === preset.cm;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setSurfaceAreaCm(preset.cm)}
+                      title={`${preset.label} × ${preset.label}`}
+                      className={`rounded-lg border py-1.5 text-[11.5px] font-medium tabular-nums transition-colors ${
+                        selected
+                          ? 'border-[#141414] bg-[#141414] text-white'
+                          : 'border-[#eaeae7] bg-[#fafaf9] text-[#5c5c58] hover:border-[#d4d4d0] hover:text-[#141414]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="mt-1.5 flex items-center gap-2">
+                <div className="flex flex-1 items-center rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-2.5 py-1.5 focus-within:border-[#141414] focus-within:bg-white">
+                  <span className="text-[11px] font-medium text-[#8a8a84]">
+                    {t.generate.surfaceAreaSquareLabel}
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20000}
+                    step="any"
+                    value={customAreaInput}
+                    onChange={(e) => setCustomAreaInput(e.target.value)}
+                    className="w-full bg-transparent text-right text-[12.5px] font-medium text-[#141414] tabular-nums focus:outline-none"
+                  />
+                  <span className="ml-1 text-[10.5px] text-[#8a8a84]">
+                    {settings.preferredUnit}
+                  </span>
+                </div>
+                <span className="shrink-0 text-[11px] text-[#8a8a84] tabular-nums">
+                  {(() => {
+                    const resolved = resolveSelectedPhysicalScale();
+                    return resolved
+                      ? formatPhysicalScale(
+                          resolved.widthCm,
+                          resolved.heightCm,
+                          settings.preferredUnit
+                        )
+                      : '—';
+                  })()}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Seamless Toggle */}
         <div className="flex items-center justify-between rounded-lg border border-[#eaeae7] bg-[#fafaf9] px-3 py-2">

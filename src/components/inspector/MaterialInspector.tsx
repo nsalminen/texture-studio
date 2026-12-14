@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Box,
@@ -33,12 +33,15 @@ import {
   type CachedSourceRaster,
 } from '../../lib/imageAdjustments';
 import {
+  expandMaterialVersion,
+  generateMaterialVariation,
   healTextureSeams,
   iterateMaterialVersion,
   recolorMaterialWithHex,
   upscaleMaterialVersion,
 } from '../../lib/nanoBananaClient';
 import { generatePbrMapsForVersion } from '../../lib/pbrGenerator';
+import { rotateCanvasQuarterTurn, rotatePhysicalScale } from '../../lib/pbrTransform';
 import type { PbrResolutionMode } from '../../lib/textureResampler';
 import {
   DEFAULT_ADJUSTMENTS,
@@ -46,6 +49,7 @@ import {
   finishToDefaultRoughness,
   getDefaultReliefAmount,
   getPbrMapBlobIds,
+  normalizeTextureRotation,
   resolveSurfaceFinish,
   summarizeAdjustments,
   type AiPbrMapType,
@@ -80,6 +84,7 @@ type AdjustSubTab = 'tone' | 'ai';
 
 interface MaterialInspectorProps {
   summary: MaterialSummary;
+  relatedMaterials?: MaterialSummary[];
   initialViewportMode?: ViewportMode;
   settings: StudioSettings;
   hasServerApiKey: boolean;
@@ -94,6 +99,7 @@ interface MaterialInspectorProps {
 
 export function MaterialInspector({
   summary,
+  relatedMaterials = [],
   initialViewportMode = 'swatch',
   settings,
   hasServerApiKey,
@@ -528,6 +534,73 @@ export function MaterialInspector({
     }
   };
 
+  const handleAutoEvenLighting = () => {
+    setDraftAdj((prev) => ({
+      ...prev,
+      evenLighting: Math.max(prev.evenLighting ?? 0, 85),
+    }));
+  };
+
+  const handleExpand = async (opts: { factor: 1.5 | 2 | 3; supplementalRequest?: string }) => {
+    setIsIterating(true);
+    setIterationError(null);
+    setIterationStatus(t.status.expandingSurface(opts.factor));
+    try {
+      await expandMaterialVersion({
+        material,
+        baseVersion: activeVersion,
+        factor: opts.factor,
+        supplementalRequest: opts.supplementalRequest,
+        settings,
+        hasServerApiKey,
+        onStatus: setIterationStatus,
+      });
+      await onDataMutated();
+      await refreshVersions();
+    } catch (err) {
+      setIterationError(err instanceof Error ? err.message : 'Texture expansion failed.');
+      setInspectorTab('adjust');
+      setAdjustSubTab('ai');
+    } finally {
+      setIsIterating(false);
+      setIterationStatus('');
+    }
+  };
+
+  const handleGenerateVariation = async (opts: {
+    saveAs: 'version' | 'material';
+    variationNote?: string;
+  }) => {
+    setIsIterating(true);
+    setIterationError(null);
+    setIterationStatus(t.status.generatingVariation);
+    try {
+      const result = await generateMaterialVariation({
+        material,
+        baseVersion: activeVersion,
+        saveAs: opts.saveAs,
+        variationNote: opts.variationNote,
+        existingFamilyCount: relatedMaterials.length + 1,
+        settings,
+        hasServerApiKey,
+        onStatus: setIterationStatus,
+      });
+      await onDataMutated();
+      if (result.createdNewMaterial) {
+        onOpenMaterial(result.material.id);
+      } else {
+        await refreshVersions();
+      }
+    } catch (err) {
+      setIterationError(err instanceof Error ? err.message : 'Variation generation failed.');
+      setInspectorTab('adjust');
+      setAdjustSubTab('ai');
+    } finally {
+      setIsIterating(false);
+      setIterationStatus('');
+    }
+  };
+
   const handleFlattenLighting = async () => {
     setIsIterating(true);
     setIterationError(null);
@@ -614,6 +687,41 @@ export function MaterialInspector({
       activeVersion.pbrMaps?.opacityBlobId
   );
   const hasUnsavedAdj = !areAdjustmentsEqual(draftAdj, activeVersion.adjustments);
+  const activeRotation = normalizeTextureRotation(draftAdj.rotation);
+  const rotatedPbrCanvases = useMemo<PbrCanvasSet>(() => {
+    if (activeRotation === 0) return pbrCanvases;
+    return {
+      normal: pbrCanvases.normal
+        ? rotateCanvasQuarterTurn(pbrCanvases.normal, activeRotation, true)
+        : null,
+      roughness: pbrCanvases.roughness
+        ? rotateCanvasQuarterTurn(pbrCanvases.roughness, activeRotation, false)
+        : null,
+      height: pbrCanvases.height
+        ? rotateCanvasQuarterTurn(pbrCanvases.height, activeRotation, false)
+        : null,
+      metalness: pbrCanvases.metalness
+        ? rotateCanvasQuarterTurn(pbrCanvases.metalness, activeRotation, false)
+        : null,
+      ao: pbrCanvases.ao ? rotateCanvasQuarterTurn(pbrCanvases.ao, activeRotation, false) : null,
+      opacity: pbrCanvases.opacity
+        ? rotateCanvasQuarterTurn(pbrCanvases.opacity, activeRotation, false)
+        : null,
+    };
+  }, [pbrCanvases, activeRotation]);
+  const effectivePbrTick = pbrTick * 4 + activeRotation / 90;
+  const displayWidthPx =
+    activeRotation === 90 || activeRotation === 270
+      ? activeVersion.generationParams.height
+      : activeVersion.generationParams.width;
+  const displayHeightPx =
+    activeRotation === 90 || activeRotation === 270
+      ? activeVersion.generationParams.width
+      : activeVersion.generationParams.height;
+  const displayPhysicalScale = useMemo(
+    () => rotatePhysicalScale(material.metadata.physicalScale, activeRotation),
+    [material.metadata.physicalScale, activeRotation]
+  );
 
   const handleExport = async (format: ExportFormat) => {
     if (!activeBlob) return;
@@ -780,10 +888,7 @@ export function MaterialInspector({
                     {t.inspector.exportPngTitle}
                   </span>
                   <span className="text-[11px] text-[#8a8a84]">
-                    {t.inspector.exportPngDesc(
-                      activeVersion.generationParams.width,
-                      activeVersion.generationParams.height
-                    )}
+                    {t.inspector.exportPngDesc(displayWidthPx, displayHeightPx)}
                   </span>
                 </button>
                 <button
@@ -814,23 +919,25 @@ export function MaterialInspector({
             <SingleSwatchViewport
               originalCanvas={originalCanvasRef.current}
               adjustedCanvas={adjustedCanvasRef.current}
-              pbrCanvases={pbrCanvases}
+              pbrCanvases={rotatedPbrCanvases}
               activeChannel={swatchChannel}
               onChannelChange={setSwatchChannel}
               adjustments={draftAdj}
-              widthPx={activeVersion.generationParams.width}
-              heightPx={activeVersion.generationParams.height}
+              widthPx={displayWidthPx}
+              heightPx={displayHeightPx}
               seamless={activeVersion.generationParams.seamless}
-              renderTick={renderTick + pbrTick}
+              renderTick={renderTick + effectivePbrTick}
             />
           ) : viewportMode === 'tile' ? (
             <TileCheckViewport
               adjustedCanvas={adjustedCanvasRef.current}
               seamless={activeVersion.generationParams.seamless}
               renderTick={renderTick}
+              evenLighting={draftAdj.evenLighting ?? 0}
               canUseAi={hasApiKey}
               isIterating={isIterating}
               onFixSeams={() => void handleHealSeams()}
+              onAutoEvenLighting={handleAutoEvenLighting}
               onFlattenLighting={() => void handleFlattenLighting()}
             />
           ) : (
@@ -846,10 +953,10 @@ export function MaterialInspector({
             >
               <LazyCubePreview3D
                 adjustedCanvas={adjustedCanvasRef.current}
-                pbrCanvases={pbrCanvases}
-                pbrTick={pbrTick}
+                pbrCanvases={rotatedPbrCanvases}
+                pbrTick={effectivePbrTick}
                 renderTick={renderTick}
-                physicalScale={material.metadata.physicalScale}
+                physicalScale={displayPhysicalScale}
                 surfaceFinish={surfaceDraft}
                 pbrEnabled={pbrEnabled}
                 onTogglePbr={() => setPbrEnabled((v) => !v)}
@@ -971,11 +1078,15 @@ export function MaterialInspector({
                     material={material}
                     activeVersion={activeVersion}
                     sourceImage={sourceImage}
+                    preferredUnit={settings.preferredUnit}
+                    activeRotation={activeRotation}
                     hasApiKey={hasApiKey}
                     isIterating={isIterating}
                     iterationStatus={iterationStatus}
                     iterationError={iterationError}
                     onIterate={(opts) => void handleIterate(opts)}
+                    onExpand={(opts) => void handleExpand(opts)}
+                    onGenerateVariation={(opts) => void handleGenerateVariation(opts)}
                     onRecolorHex={(hex) => void handleRecolorHex(hex)}
                     onUpscale={(edge) => void handleUpscale(edge)}
                     onOpenSettings={onOpenSettings}
@@ -1011,10 +1122,12 @@ export function MaterialInspector({
                 material={material}
                 activeVersion={activeVersion}
                 versions={versions}
+                relatedMaterials={relatedMaterials}
                 sourceImage={sourceImage}
                 onSelectVersion={handleSelectVersion}
                 onDuplicateFromVersion={handleDuplicateFromVersion}
                 onDeleteVersion={handleDeleteVersion}
+                onOpenMaterial={onOpenMaterial}
                 onContinueInSurfacePicker={() => onContinueInPicker(material.id)}
               />
             )}
