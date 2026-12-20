@@ -33,6 +33,7 @@ import {
   type CachedSourceRaster,
 } from '../../lib/imageAdjustments';
 import {
+  applyQuickSeamlessToVersion,
   expandMaterialVersion,
   generateMaterialVariation,
   healTextureSeams,
@@ -42,6 +43,7 @@ import {
 } from '../../lib/nanoBananaClient';
 import { generatePbrMapsForVersion } from '../../lib/pbrGenerator';
 import { rotateCanvasQuarterTurn, rotatePhysicalScale } from '../../lib/pbrTransform';
+import type { SeamlessStructureMode } from '../../lib/quickSeamless';
 import type { PbrResolutionMode } from '../../lib/textureResampler';
 import {
   DEFAULT_ADJUSTMENTS,
@@ -518,6 +520,7 @@ export function MaterialInspector({
       await healTextureSeams({
         material,
         baseVersion: activeVersion,
+        draftAdjustments: draftAdj,
         settings,
         hasServerApiKey,
         onStatus: setIterationStatus,
@@ -531,6 +534,22 @@ export function MaterialInspector({
     } finally {
       setIsIterating(false);
       setIterationStatus('');
+    }
+  };
+
+  const handleApplyQuickSeamless = async (mode: SeamlessStructureMode) => {
+    setIterationError(null);
+    try {
+      await applyQuickSeamlessToVersion({
+        material,
+        baseVersion: activeVersion,
+        mode,
+        draftAdjustments: draftAdj,
+      });
+      await onDataMutated();
+      await refreshVersions();
+    } catch (err) {
+      setIterationError(err instanceof Error ? err.message : 'Quick Seamless failed.');
     }
   };
 
@@ -932,10 +951,12 @@ export function MaterialInspector({
             <TileCheckViewport
               adjustedCanvas={adjustedCanvasRef.current}
               seamless={activeVersion.generationParams.seamless}
+              hasPbrMaps={hasPbrMaps}
               renderTick={renderTick}
               evenLighting={draftAdj.evenLighting ?? 0}
               canUseAi={hasApiKey}
               isIterating={isIterating}
+              onApplyQuickSeamless={handleApplyQuickSeamless}
               onFixSeams={() => void handleHealSeams()}
               onAutoEvenLighting={handleAutoEvenLighting}
               onFlattenLighting={() => void handleFlattenLighting()}
