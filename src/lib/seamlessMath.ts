@@ -1,6 +1,18 @@
 import { loadImageFromBlob } from './hash';
 import { normalizePbrRgba } from './pbrPromptBuilder';
+import {
+  analyzeAxisJoints,
+  blendHealedBandLaplacianRgba,
+  cropRgba,
+  detectTextureStructure,
+  makeSeamlessQuickRgba,
+  resampleRgbaCubic,
+  type QuickSeamlessResult,
+  type SeamlessStructureMode,
+} from './quickSeamless';
 import type { PbrMapType } from '../types/material';
+
+export type SeamHealAxisMode = 'cross' | 'horizontal' | 'vertical';
 
 export type SeamHealthRating = 'good' | 'minor' | 'visible';
 
@@ -219,7 +231,8 @@ export function buildSeamCrossMask(
   width: number,
   height: number,
   coreHalfRatio = 0.08,
-  featherRatio = 0.005
+  featherRatio = 0.005,
+  axisMode: SeamHealAxisMode = 'cross'
 ): { binaryMaskRgba: Uint8ClampedArray; featherAlpha: Float32Array } {
   const binaryMaskRgba = new Uint8ClampedArray(width * height * 4);
   const featherAlpha = new Float32Array(width * height);
@@ -235,6 +248,9 @@ export function buildSeamCrossMask(
   const featherY = Math.max(4, Math.round(height * featherRatio));
   const totalY = coreY + featherY;
 
+  const useX = axisMode === 'cross' || axisMode === 'vertical';
+  const useY = axisMode === 'cross' || axisMode === 'horizontal';
+
   const axisAlpha = (dist: number, core: number, feather: number): number => {
     if (dist <= core) return 1;
     if (dist >= core + feather) return 0;
@@ -244,14 +260,14 @@ export function buildSeamCrossMask(
 
   for (let y = 0; y < height; y++) {
     const dy = Math.abs(y - cy);
-    const ay = axisAlpha(dy, coreY, featherY);
-    const inBandY = dy <= totalY;
+    const ay = useY ? axisAlpha(dy, coreY, featherY) : 0;
+    const inBandY = useY && dy <= totalY;
 
     for (let x = 0; x < width; x++) {
       const dx = Math.abs(x - cx);
-      const ax = axisAlpha(dx, coreX, featherX);
+      const ax = useX ? axisAlpha(dx, coreX, featherX) : 0;
       const alpha = Math.max(ax, ay);
-      const inBand = inBandY || dx <= totalX;
+      const inBand = inBandY || (useX && dx <= totalX);
 
       const idx = y * width + x;
       featherAlpha[idx] = alpha;
@@ -483,8 +499,6 @@ export function analyzeSeamContinuity(
 
   const hStripAnomalous = hEdgeStripDelta / Math.max(4, maxInteriorHStrip);
   const vStripAnomalous = vEdgeStripDelta / Math.max(4, maxInteriorVStrip);
-  const maxStripAnomaly = Math.max(hStripAnomalous, vStripAnomalous);
-  const maxEdgeStripDelta = Number(Math.max(hEdgeStripDelta, vEdgeStripDelta).toFixed(1));
 
   // 4. Quadrant luminance balance (macro-tiling brightness evenness)
   const midX = Math.floor(width / 2);
@@ -500,26 +514,42 @@ export function analyzeSeamContinuity(
     (Math.max(...quadLumas) - Math.min(...quadLumas)).toFixed(1)
   );
 
-  const maxRatio = Math.max(horizontalRatio, verticalRatio);
-  const maxAbsoluteSeam = Math.max(seamH, seamV);
+  // Joint-aware check: if an outer edge lands cleanly on a periodic architectural groove
+  // (e.g., whole-width wood planks or stacked ceramic tile grout), do not falsely penalize that axis.
+  const xJoints = width >= 48 && height >= 48 ? analyzeAxisJoints(rgba, width, height, 'x', false) : null;
+  const yJoints = width >= 48 && height >= 48 ? analyzeAxisJoints(rgba, width, height, 'y', false) : null;
+
+  const effHRatio = xJoints?.outerSitsOnPeriodicGroove ? 1 : horizontalRatio;
+  const effVRatio = yJoints?.outerSitsOnPeriodicGroove ? 1 : verticalRatio;
+  const effHSeam = xJoints?.outerSitsOnPeriodicGroove ? 0 : seamH;
+  const effVSeam = yJoints?.outerSitsOnPeriodicGroove ? 0 : seamV;
+  const effHStrip = xJoints?.outerSitsOnPeriodicGroove ? 0 : hEdgeStripDelta;
+  const effVStrip = yJoints?.outerSitsOnPeriodicGroove ? 0 : vEdgeStripDelta;
+  const effHStripAnom = xJoints?.outerSitsOnPeriodicGroove ? 0 : hStripAnomalous;
+  const effVStripAnom = yJoints?.outerSitsOnPeriodicGroove ? 0 : vStripAnomalous;
+
+  const effMaxStripDelta = Math.max(effHStrip, effVStrip);
+  const effMaxStripAnomaly = Math.max(effHStripAnom, effVStripAnom);
+  const maxRatio = Math.max(effHRatio, effVRatio);
+  const maxAbsoluteSeam = Math.max(effHSeam, effVSeam);
 
   let rating: SeamHealthRating = 'good';
   if (
     (maxRatio >= 1.9 && maxAbsoluteSeam >= 6.5) ||
-    (maxEdgeStripDelta >= 12 && maxStripAnomaly >= 1.8)
+    (effMaxStripDelta >= 12 && effMaxStripAnomaly >= 1.8)
   ) {
     rating = 'visible';
   } else if (
     (maxRatio >= 1.35 && maxAbsoluteSeam >= 4.0) ||
-    (maxEdgeStripDelta >= 6.5 && maxStripAnomaly >= 1.45)
+    (effMaxStripDelta >= 6.5 && effMaxStripAnomaly >= 1.45)
   ) {
     rating = 'minor';
   }
 
   return {
-    horizontalRatio,
-    verticalRatio,
-    maxEdgeStripDelta,
+    horizontalRatio: Number(effHRatio.toFixed(2)),
+    verticalRatio: Number(effVRatio.toFixed(2)),
+    maxEdgeStripDelta: Number(effMaxStripDelta.toFixed(1)),
     quadrantLumaSpread,
     rating,
     lightingEven: quadrantLumaSpread <= 13,
@@ -625,17 +655,20 @@ export interface RolledHealBundle {
   height: number;
   dx: number;
   dy: number;
+  axisMode: SeamHealAxisMode;
   originalRolledRgba: Uint8ClampedArray;
   rolledPngBlob: Blob;
   binaryMaskPngBlob: Blob;
 }
 
 /**
- * Prepares the 50% toroidally rolled image and exact matching lossless binary PNG '+' mask
+ * Prepares the toroidally rolled image and exact matching lossless binary PNG mask
  * for Nano Banana 3 hard-mask seam healing (`BASE_IMAGE` + `MASK`).
  *
- * Pre-equalizes opposing edge lighting ramps when detected so left/right and top/bottom borders
- * meet at identical brightness before rolling, avoiding steep tonal cliffs across the seam band.
+ * - For vertical/horizontal plank structures with unmatched partial edge slivers, pre-snaps
+ *   the cross-plank axis to whole planks and rolls ONLY along the grain axis (`1D` mask band)
+ *   so AI never damages perpendicular plank grooves.
+ * - Pre-equalizes opposing edge lighting ramps when detected so borders meet cleanly.
  */
 export async function prepareRolledSeamHealInputs(
   sourceBlob: Blob,
@@ -644,17 +677,55 @@ export async function prepareRolledSeamHealInputs(
   coreHalfRatio = 0.08,
   featherRatio = 0.005
 ): Promise<RolledHealBundle> {
-  const rawRgba = await blobToExactRgba(sourceBlob, width, height);
+  let rawRgba = await blobToExactRgba(sourceBlob, width, height);
+
+  // Detect plank geometry so we can pre-snap unmatched slivers and avoid cross-cutting plank borders
+  const structure = detectTextureStructure(rawRgba, width, height);
+  let axisMode: SeamHealAxisMode = 'cross';
+
+  if (structure.recommendedMode === 'planks-v') {
+    const v = structure.vertical;
+    if (!v.outerAlreadyWraps && v.joints.length >= 2) {
+      const first = v.joints[0];
+      const last = v.joints[v.joints.length - 1];
+      const cropAmt = first + (width - 1 - last);
+      if (cropAmt > 4 && cropAmt <= width * 0.3) {
+        const cropped = cropRgba(rawRgba, width, first, 0, last, height);
+        rawRgba = resampleRgbaCubic(cropped.data, cropped.width, cropped.height, width, height);
+      }
+    }
+    axisMode = 'horizontal';
+  } else if (structure.recommendedMode === 'planks-h') {
+    const h = structure.horizontal;
+    if (!h.outerAlreadyWraps && h.joints.length >= 2) {
+      const first = h.joints[0];
+      const last = h.joints[h.joints.length - 1];
+      const cropAmt = first + (height - 1 - last);
+      if (cropAmt > 4 && cropAmt <= height * 0.3) {
+        const cropped = cropRgba(rawRgba, width, 0, first, width, last);
+        rawRgba = resampleRgbaCubic(cropped.data, cropped.width, cropped.height, width, height);
+      }
+    }
+    axisMode = 'vertical';
+  }
+
   const diag = analyzeSeamContinuity(rawRgba, width, height);
   let preppedRgba = rawRgba;
   if (diag.maxEdgeStripDelta > 4 || diag.quadrantLumaSpread > 8) {
     preppedRgba = new Uint8ClampedArray(rawRgba.length);
     equalizeTileLightingRgba(rawRgba, preppedRgba, width, height, 0.72);
   }
-  const dx = Math.floor(width / 2);
-  const dy = Math.floor(height / 2);
+
+  const dx = axisMode === 'horizontal' ? 0 : Math.floor(width / 2);
+  const dy = axisMode === 'vertical' ? 0 : Math.floor(height / 2);
   const originalRolledRgba = rollRgba(preppedRgba, width, height, dx, dy);
-  const { binaryMaskRgba } = buildSeamCrossMask(width, height, coreHalfRatio, featherRatio);
+  const { binaryMaskRgba } = buildSeamCrossMask(
+    width,
+    height,
+    coreHalfRatio,
+    featherRatio,
+    axisMode
+  );
 
   const [rolledPngBlob, binaryMaskPngBlob] = await Promise.all([
     rgbaToPngBlob(originalRolledRgba, width, height),
@@ -666,6 +737,7 @@ export async function prepareRolledSeamHealInputs(
     height,
     dx,
     dy,
+    axisMode,
     originalRolledRgba,
     rolledPngBlob,
     binaryMaskPngBlob,
@@ -673,27 +745,42 @@ export async function prepareRolledSeamHealInputs(
 }
 
 /**
- * Composites Nano Banana 3's healed center cross onto the locked outer corners of the rolled tile
- * with a tight perimeter snap (avoiding wide overlapping double-exposure blur),
- * then reverse-rolls by (-dx, -dy) back to the original tile framing.
+ * Composites Nano Banana 3's healed seam band onto the locked outer quadrants of the rolled tile
+ * using boundary color-bias alignment + Minimum-Error DP Cut + 2-Band Laplacian Blending
+ * (eliminating twin cut lines at the mask boundary), then reverse-rolls back to original framing.
  */
 export async function finalizeHealedSeamBlob(
   bundle: RolledHealBundle,
   healedBlob: Blob,
-  coreHalfRatio = 0.08,
-  featherRatio = 0.005
+  coreHalfRatio = 0.08
 ): Promise<Blob> {
   const healedRgba = await blobToExactRgba(healedBlob, bundle.width, bundle.height);
-  const composited = compositeHealedCrossRgba(
+  const composited = blendHealedBandLaplacianRgba(
     bundle.originalRolledRgba,
     healedRgba,
     bundle.width,
     bundle.height,
-    coreHalfRatio,
-    featherRatio
+    bundle.axisMode,
+    coreHalfRatio
   );
   const unrolled = rollRgba(composited, bundle.width, bundle.height, -bundle.dx, -bundle.dy);
   return rgbaToPngBlob(unrolled, bundle.width, bundle.height);
+}
+
+/**
+ * Runs deterministic structure-aware Quick Seamless at full resolution on a texture Blob
+ * and encodes a lossless PNG Blob ready to save as a new material version.
+ */
+export async function applyQuickSeamlessBlob(
+  sourceBlob: Blob,
+  width: number,
+  height: number,
+  mode: SeamlessStructureMode
+): Promise<{ blob: Blob; result: QuickSeamlessResult }> {
+  const rawRgba = await blobToExactRgba(sourceBlob, width, height);
+  const result = makeSeamlessQuickRgba(rawRgba, width, height, mode);
+  const blob = await rgbaToPngBlob(result.data, result.width, result.height);
+  return { blob, result };
 }
 
 export interface AnchoredExpandInputs {

@@ -112,7 +112,8 @@ export function buildTextureGenerationPrompt(options: TexturePromptOptions): str
     : 'the primary architectural material surface shown in the reference';
 
   const seamlessDirectives = seamless
-    ? `- SEAMLESS TILING (CRITICAL): The texture MUST be strictly seamless and tileable edge-to-edge. The top edge must wrap continuously into the bottom edge, and the left edge must wrap continuously into the right edge, with zero visible seam lines, zero edge brightness shift, zero repeating bright/dark bands, and uniform pattern rhythm across the entire tile.`
+    ? `- SEAMLESS TILING (CRITICAL): The texture MUST be strictly seamless and tileable edge-to-edge. The top edge must wrap continuously into the bottom edge, and the left edge must wrap continuously into the right edge, with zero visible seam lines, zero edge brightness shift, zero repeating bright/dark bands, and uniform pattern rhythm across the entire tile.
+- WHOLE-UNIT EDGE ALIGNMENT (PLANKS, SLATS & TILES): For linear plank flooring, wood wall paneling, stacked ceramic tiles, or masonry, fit an EXACT INTEGER number of complete full-width planks or tiles border-to-border so the outer tile borders land cleanly on natural plank grooves or mortar joints—NEVER leave unmatched partial cut sliver planks on opposite edges.`
     : `- FULL-BLEED SLAB: Generate a full-bleed edge-to-edge architectural material panel with natural continuous surface character and zero borders, margins, or framing.`;
 
   const physicalDelightingRules = `
@@ -304,6 +305,7 @@ export function buildSeamHealPrompt(opts: {
   subMaterial?: string;
   finish?: string;
   pattern?: string;
+  axisMode?: 'cross' | 'horizontal' | 'vertical';
 }): string {
   const materialSummary = [
     opts.materialName,
@@ -315,19 +317,34 @@ export function buildSeamHealPrompt(opts: {
     .filter(Boolean)
     .join(' · ');
 
+  const axisMode = opts.axisMode ?? 'cross';
+  const rollDesc =
+    axisMode === 'horizontal'
+      ? 'toroidally rolled by 50% vertically so the original top and bottom borders now meet directly across the dead-center horizontal axis, forming a visible horizontal seam line (vertical plank/tile joints are already aligned—do NOT shift them)'
+      : axisMode === 'vertical'
+        ? 'toroidally rolled by 50% horizontally so the original left and right borders now meet directly down the dead-center vertical axis, forming a visible vertical seam line (horizontal plank/tile joints are already aligned—do NOT shift them)'
+        : 'toroidally rolled by 50% horizontally and 50% vertically. Because of this offset, the original tile borders now meet directly through the dead-center vertical and horizontal axes, forming a visible "+" seam cross';
+
+  const bandLabel =
+    axisMode === 'horizontal'
+      ? 'central horizontal seam band'
+      : axisMode === 'vertical'
+        ? 'central vertical seam band'
+        : 'central "+" seam band';
+
   return `You are a senior architectural visualization (ArchViz) texture artist performing precision seamless tile healing for SketchUp, V-Ray, and Enscape.
 
 REFERENCE INPUTS PROVIDED:
-- Image 1 (BASE_IMAGE): A ${opts.width}×${opts.height} px orthographic diffuse/albedo texture (${materialSummary}) that has been lighting-balanced and toroidally rolled by 50% horizontally and 50% vertically. Because of this offset, the original tile borders now meet directly through the dead-center vertical and horizontal axes, forming a visible "+" seam cross.
-- Image 2 (MASK): A strict binary mask matching Image 1's exact pixel dimensions. WHITE pixels mark the central "+" seam band to heal. BLACK pixels mark the locked untouched regions surrounding the cross.
+- Image 1 (BASE_IMAGE): A ${opts.width}×${opts.height} px orthographic diffuse/albedo texture (${materialSummary}) that has been lighting-balanced and ${rollDesc}.
+- Image 2 (MASK): A strict binary mask matching Image 1's exact pixel dimensions. WHITE pixels mark the ${bandLabel} to heal. BLACK pixels mark the locked untouched regions outside the band.
 
 TASK:
-Inpaint ONLY inside the WHITE "+" mask region to completely erase both the vertical and horizontal seam discontinuities so the texture wraps invisibly across its edges when unrolled.
+Inpaint ONLY inside the WHITE mask region to completely erase the seam discontinuity so the texture wraps invisibly across its edges when unrolled.
 
 STRICT HEALING RULES:
 1. HARD MASK BOUNDARY: Do NOT alter, shift, blur, recolor, or regenerate anything inside the BLACK locked outer regions. Match the boundary pixels where WHITE meets BLACK seamlessly so there is zero halo, color step, double-exposure blur, or transition line.
 2. NATURAL STRUCTURAL CONTINUITY: Smoothly bridge and reconnect broken wood grain fibers, plank joints, stone/marble mineral veins, ceramic tile grout lines, and textile weave threads naturally across the entire WHITE band with authentic architectural rhythm.
-3. IDENTICAL ALBEDO & ZERO LIGHT STREAKS: Match the exact surrounding pigment, micro-grain sharpness, contrast, and flat neutral diffuse lighting of the locked quadrants. Introduce zero lighting gradients, bright/dark streaks, shadows, or vignetting.
+3. IDENTICAL ALBEDO & ZERO LIGHT STREAKS: Match the exact surrounding pigment, micro-grain sharpness, contrast, and flat neutral diffuse lighting of the locked regions. Introduce zero lighting gradients, bright/dark streaks, shadows, or vignetting.
 4. OUTPUT: Return ONLY the healed ${opts.width}×${opts.height} px diffuse texture image with no annotations or text.`;
 }
 

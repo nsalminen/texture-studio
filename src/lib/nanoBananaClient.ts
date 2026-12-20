@@ -2,7 +2,9 @@ import { GoogleGenAI, ImageReferenceType, ThinkingLevel, type Part } from '@goog
 import { getMessages } from '../i18n/I18nContext';
 import { addMaterialVersion, createMaterialWithVersion, getImageBlob, getSourceImage } from './db';
 import { createThumbnailBlob, loadImageFromBlob } from './hash';
+import { bakeAdjustedBlob } from './imageAdjustments';
 import { parseMaterialMetadata } from './metadataParser';
+import { rotatePhysicalScale } from './pbrTransform';
 import {
   buildFallbackTaggingPrompt,
   buildHeroUpscalePrompt,
@@ -11,7 +13,9 @@ import {
   computeUpscaledDimensions,
   normalizeHexColor,
 } from './promptBuilder';
+import type { SeamlessStructureMode } from './quickSeamless';
 import {
+  applyQuickSeamlessBlob,
   finalizeHealedSeamBlob,
   prepareAnchoredExpandInputs,
   prepareRolledSeamHealInputs,
@@ -25,14 +29,17 @@ import {
   resampleTextureBlob,
   selectNanoBananaImageConfig,
 } from './textureResampler';
-import type {
-  GenerationParams,
-  MaterialMetadata,
-  MaterialRecord,
-  MaterialVersionRecord,
-  PhysicalScale,
-  SamplePoint,
-  SourceImageRecord,
+import {
+  DEFAULT_ADJUSTMENTS,
+  normalizeTextureRotation,
+  type GenerationParams,
+  type ImageAdjustments,
+  type MaterialMetadata,
+  type MaterialRecord,
+  type MaterialVersionRecord,
+  type PhysicalScale,
+  type SamplePoint,
+  type SourceImageRecord,
 } from '../types/material';
 import {
   getActiveModelId,
@@ -734,15 +741,17 @@ export async function upscaleMaterialVersion(
 export interface HealSeamsRequest {
   material: MaterialRecord;
   baseVersion: MaterialVersionRecord;
+  /** Optional live draft adjustments so active 90° rotation / Even Lighting matches Tile Check orientation. */
+  draftAdjustments?: ImageAdjustments;
   settings: StudioSettings;
   hasServerApiKey: boolean;
   onStatus?: (stage: string) => void;
 }
 
 /**
- * Eliminates visible tile seams using exact 50% toroidal Roll -> Nano Banana 3 hard-mask
- * bounded inpainting (`BASE_IMAGE` + binary `+` `MASK`) -> cosine-feathered outer-corner
- * composite -> exact reverse roll. Guarantees outer corners stay 100% bit-identical.
+ * Eliminates visible tile seams using structure-aware toroidal Roll -> Nano Banana 3 hard-mask
+ * bounded inpainting (`BASE_IMAGE` + binary `MASK`) -> Laplacian minimum-error boundary composite
+ * -> exact reverse roll. Preserves outer corners bit-identical and respects active 90° rotation.
  */
 export async function healTextureSeams(
   req: HealSeamsRequest
@@ -755,8 +764,24 @@ export async function healTextureSeams(
     throw new Error('Current texture blob missing from browser cache.');
   }
 
-  const { width, height } = req.baseVersion.generationParams;
-  const fullBundle = await prepareRolledSeamHealInputs(activeBlobRec.blob, width, height);
+  const effectiveAdj = req.draftAdjustments ?? req.baseVersion.adjustments;
+  const rot = normalizeTextureRotation(effectiveAdj.rotation);
+  const even = effectiveAdj.evenLighting ?? 0;
+
+  let sourceBlob = activeBlobRec.blob;
+  if (rot !== 0 || even > 0) {
+    sourceBlob = await bakeAdjustedBlob(
+      activeBlobRec.blob,
+      { ...DEFAULT_ADJUSTMENTS, rotation: rot, evenLighting: even },
+      'image/png'
+    );
+  }
+
+  const baseW = req.baseVersion.generationParams.width;
+  const baseH = req.baseVersion.generationParams.height;
+  const width = rot === 90 || rot === 270 ? baseH : baseW;
+  const height = rot === 90 || rot === 270 ? baseW : baseH;
+  const fullBundle = await prepareRolledSeamHealInputs(sourceBlob, width, height);
 
   // Keep API input payloads comfortably within limits for 4K tiles while preserving exact 1:1
   // binary mask parity, then composite back onto the full-resolution locked outer corners.
@@ -764,7 +789,7 @@ export async function healTextureSeams(
   const apiBundle =
     longEdge > 2048
       ? await prepareRolledSeamHealInputs(
-          activeBlobRec.blob,
+          sourceBlob,
           Math.max(64, Math.round((width * 2048) / longEdge)),
           Math.max(64, Math.round((height * 2048) / longEdge))
         )
@@ -784,6 +809,7 @@ export async function healTextureSeams(
     subMaterial: req.material.metadata.subMaterial,
     finish: req.material.metadata.finish,
     pattern: req.material.metadata.pattern,
+    axisMode: fullBundle.axisMode,
   });
 
   req.onStatus?.(st.healingSeams);
@@ -807,6 +833,8 @@ export async function healTextureSeams(
   const activeModel = getActiveModelId(req.settings);
   const generationParams: GenerationParams = {
     ...req.baseVersion.generationParams,
+    width,
+    height,
     seamless: true,
     model: activeModel,
     ...(supportsThinkingConfig(activeModel)
@@ -816,8 +844,13 @@ export async function healTextureSeams(
 
   req.onStatus?.(st.savingVersion);
   const note = req.baseVersion.generationParams.seamless
-    ? 'Hard-mask Roll & Heal'
-    : 'Converted to seamless (Roll & Heal)';
+    ? 'AI Heal (Roll & Laplacian Stitch)'
+    : 'Converted to seamless (AI Heal)';
+
+  const rotatedScale =
+    rot === 90 || rot === 270
+      ? rotatePhysicalScale(req.material.metadata.physicalScale, rot)
+      : undefined;
 
   return addMaterialVersion({
     materialId: req.material.id,
@@ -826,7 +859,82 @@ export async function healTextureSeams(
     note,
     generationParams,
     textureBlob: healedBlob,
-    adjustments: { ...req.baseVersion.adjustments, evenLighting: 0 },
+    adjustments: { ...effectiveAdj, rotation: 0, evenLighting: 0 },
+    ...(rotatedScale ? { metadataPatch: { physicalScale: rotatedScale } } : {}),
+  });
+}
+
+export interface QuickSeamlessRequest {
+  material: MaterialRecord;
+  baseVersion: MaterialVersionRecord;
+  mode: SeamlessStructureMode;
+  /** Optional live draft adjustments so active 90° rotation / Even Lighting matches Tile Check preview. */
+  draftAdjustments?: ImageAdjustments;
+}
+
+const QUICK_SEAMLESS_MODE_LABELS: Record<SeamlessStructureMode, string> = {
+  'planks-v': 'Vertical Planks',
+  'planks-h': 'Horizontal Planks',
+  'tile-grid': 'Tile Grid',
+  organic: 'Organic',
+};
+
+/**
+ * Applies the instant deterministic structure-aware Quick Seamless engine at full native resolution
+ * (zero AI calls) and saves non-destructively as a new material version.
+ */
+export async function applyQuickSeamlessToVersion(
+  req: QuickSeamlessRequest
+): Promise<{ material: MaterialRecord; version: MaterialVersionRecord }> {
+  const activeBlobRec = await getImageBlob(req.baseVersion.baseBlobId);
+  if (!activeBlobRec) {
+    throw new Error('Current texture blob missing from browser cache.');
+  }
+
+  const effectiveAdj = req.draftAdjustments ?? req.baseVersion.adjustments;
+  const rot = normalizeTextureRotation(effectiveAdj.rotation);
+  const even = effectiveAdj.evenLighting ?? 0;
+
+  let sourceBlob = activeBlobRec.blob;
+  if (rot !== 0 || even > 0) {
+    sourceBlob = await bakeAdjustedBlob(
+      activeBlobRec.blob,
+      { ...DEFAULT_ADJUSTMENTS, rotation: rot, evenLighting: even },
+      'image/png'
+    );
+  }
+
+  const baseW = req.baseVersion.generationParams.width;
+  const baseH = req.baseVersion.generationParams.height;
+  const width = rot === 90 || rot === 270 ? baseH : baseW;
+  const height = rot === 90 || rot === 270 ? baseW : baseH;
+
+  const { blob: seamlessBlob, result } = await applyQuickSeamlessBlob(
+    sourceBlob,
+    width,
+    height,
+    req.mode
+  );
+
+  const rotatedScale =
+    rot === 90 || rot === 270
+      ? rotatePhysicalScale(req.material.metadata.physicalScale, rot)
+      : undefined;
+
+  return addMaterialVersion({
+    materialId: req.material.id,
+    parentVersionId: req.baseVersion.id,
+    kind: 'heal-seams',
+    note: `Quick Seamless · ${QUICK_SEAMLESS_MODE_LABELS[result.usedMode]}`,
+    generationParams: {
+      ...req.baseVersion.generationParams,
+      width,
+      height,
+      seamless: true,
+    },
+    textureBlob: seamlessBlob,
+    adjustments: { ...effectiveAdj, rotation: 0, evenLighting: 0 },
+    ...(rotatedScale ? { metadataPatch: { physicalScale: rotatedScale } } : {}),
   });
 }
 
